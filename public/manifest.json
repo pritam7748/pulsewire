@@ -1,0 +1,29 @@
+{
+  "name": "PulseWire — Global News, Market Pulse & Weather",
+  "short_name": "PulseWire",
+  "description": "World-famous news aggregator with real-time Stock Market UP/DOWN impact signals, official local weather, sports, cinema, and breaking alerts.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#0B1221",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

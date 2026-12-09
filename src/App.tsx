@@ -1,0 +1,685 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Bell,
+  CloudSun,
+  Cpu,
+  Film,
+  Flame,
+  Globe,
+  MapPin,
+  Newspaper,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Sun,
+  Moon,
+  TrendingUp,
+  Trophy,
+  X,
+} from 'lucide-react';
+import type { MarketDirection, NewsCategory, NewsFeedResponse, NewsItem, WeatherReport } from '../shared/types';
+import { fetchNewsFeed, fetchWeatherReport, type UserLocation } from './services/api';
+import { Logo } from './components/Logo';
+import { WeatherWidget } from './components/WeatherWidget';
+import { MarketPulsePanel } from './components/MarketPulsePanel';
+import { NewsCard } from './components/NewsCard';
+import { NotificationCenter, triggerSystemNotification, type AlertLogItem } from './components/NotificationCenter';
+
+const CATEGORY_TABS: Array<{ id: NewsCategory; label: string; icon: React.ReactNode }> = [
+  { id: 'all', label: 'Top News', icon: <Newspaper size={14} /> },
+  { id: 'breaking', label: 'Breaking', icon: <Flame size={14} /> },
+  { id: 'markets', label: 'Stock Movers', icon: <TrendingUp size={14} /> },
+  { id: 'local', label: 'Local Events', icon: <MapPin size={14} /> },
+  { id: 'sports', label: 'Sports', icon: <Trophy size={14} /> },
+  { id: 'movies', label: 'Movies', icon: <Film size={14} /> },
+  { id: 'tech', label: 'Tech & AI', icon: <Cpu size={14} /> },
+  { id: 'world', label: 'World', icon: <Globe size={14} /> },
+];
+
+const STORAGE_LOC_KEY = 'pulsewire_user_location_v1';
+
+export function App() {
+  const [darkMode, setDarkMode] = useState(true);
+  const [activeCategory, setActiveCategory] = useState<NewsCategory>('all');
+  const [marketFilter, setMarketFilter] = useState<'ALL' | 'UP' | 'DOWN'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mobileView, setMobileView] = useState<'feed' | 'weather' | 'markets'>('feed');
+
+  const [location, setLocation] = useState<UserLocation | undefined>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_LOC_KEY);
+      return saved ? (JSON.parse(saved) as UserLocation) : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+
+  const [newsFeed, setNewsFeed] = useState<NewsFeedResponse | null>(null);
+  const [weather, setWeather] = useState<WeatherReport | null>(null);
+  const [loadingNews, setLoadingNews] = useState(true);
+  const [loadingWeather, setLoadingWeather] = useState(true);
+  const [detectingGps, setDetectingGps] = useState(false);
+
+  // Notifications state
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
+  const [alerts, setAlerts] = useState<AlertLogItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [toastAlert, setToastAlert] = useState<AlertLogItem | null>(null);
+  const [prefs, setPrefs] = useState({
+    breaking: true,
+    marketMovers: true,
+    weatherWarnings: true,
+  });
+
+  const knownNewsIds = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.classList.toggle('light', !darkMode);
+  }, [darkMode]);
+
+  const loadWeather = useCallback(async (loc?: UserLocation) => {
+    setLoadingWeather(true);
+    try {
+      const report = await fetchWeatherReport(loc);
+      setWeather(report);
+      if (!loc && report.location) {
+        const resolved: UserLocation = {
+          latitude: report.location.latitude,
+          longitude: report.location.longitude,
+          name: report.location.name,
+          region: report.location.region,
+          country: report.location.country,
+          displayLabel: report.location.displayLabel,
+        };
+        setLocation(resolved);
+      }
+    } catch (err) {
+      console.error('Failed to load weather:', err);
+    } finally {
+      setLoadingWeather(false);
+    }
+  }, []);
+
+  const loadNews = useCallback(async (loc?: UserLocation, force = false) => {
+    setLoadingNews(true);
+    try {
+      const data = await fetchNewsFeed(loc, force);
+      setNewsFeed(data);
+
+      if (knownNewsIds.current.size === 0) {
+        data.items.forEach((i) => knownNewsIds.current.add(i.id));
+      } else {
+        const freshHighImpact = data.items.find(
+          (i) => !knownNewsIds.current.has(i.id) && (i.isBreaking || i.marketImpact.magnitude === 'HIGH')
+        );
+        data.items.forEach((i) => knownNewsIds.current.add(i.id));
+        if (freshHighImpact) {
+          pushIncomingAlert(freshHighImpact);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load news:', err);
+    } finally {
+      setLoadingNews(false);
+    }
+  }, []);
+
+  const pushIncomingAlert = useCallback(
+    (item: NewsItem) => {
+      if (item.isBreaking && !prefs.breaking) return;
+      if (item.marketImpact.hasMarketImpact && !item.isBreaking && !prefs.marketMovers) return;
+
+      const alertItem: AlertLogItem = {
+        id: `${item.id}-${Date.now()}`,
+        title: item.title,
+        source: item.source,
+        direction: item.marketImpact.hasMarketImpact ? item.marketImpact.direction : undefined,
+        url: item.url,
+        receivedAt: new Date().toISOString(),
+      };
+
+      setAlerts((prev) => [alertItem, ...prev].slice(0, 25));
+      setUnreadCount((c) => c + 1);
+      setToastAlert(alertItem);
+      triggerSystemNotification(item);
+    },
+    [prefs.breaking, prefs.marketMovers]
+  );
+
+  // Initial load
+  useEffect(() => {
+    loadWeather(location);
+    loadNews(location, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Connect to Server-Sent Events stream for real-time breaking alerts
+  useEffect(() => {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/events');
+      es.addEventListener('news-alert', (ev) => {
+        try {
+          const parsed = JSON.parse((ev as MessageEvent).data) as { item?: NewsItem };
+          if (parsed.item) {
+            pushIncomingAlert(parsed.item);
+            loadNews(location, false);
+          }
+        } catch {
+          // ignore parse error
+        }
+      });
+    } catch {
+      // ignore in static/APK mode
+    }
+    return () => {
+      es?.close();
+    };
+  }, [location, loadNews, pushIncomingAlert]);
+
+  // Periodic background refresh every 3 minutes
+  useEffect(() => {
+    const timer = setInterval(() => {
+      loadNews(location, false);
+    }, 180_000);
+    return () => clearInterval(timer);
+  }, [location, loadNews]);
+
+  // Auto-hide toast after 7s
+  useEffect(() => {
+    if (!toastAlert) return;
+    const t = setTimeout(() => setToastAlert(null), 7000);
+    return () => clearTimeout(t);
+  }, [toastAlert]);
+
+  const handleSelectLocation = (loc: UserLocation) => {
+    setLocation(loc);
+    try {
+      localStorage.setItem(STORAGE_LOC_KEY, JSON.stringify(loc));
+    } catch {
+      // ignore storage quota
+    }
+    loadWeather(loc);
+    loadNews(loc, true);
+  };
+
+  const handleDetectGps = () => {
+    if (!('geolocation' in navigator)) return;
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const gpsLoc: UserLocation = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          name: '',
+          region: '',
+          country: '',
+          displayLabel: 'GPS Location',
+        };
+        fetchWeatherReport(gpsLoc)
+          .then((rep) => {
+            const fullLoc: UserLocation = {
+              latitude: rep.location.latitude,
+              longitude: rep.location.longitude,
+              name: rep.location.name,
+              region: rep.location.region,
+              country: rep.location.country,
+              displayLabel: rep.location.displayLabel,
+            };
+            setWeather(rep);
+            setLocation(fullLoc);
+            localStorage.setItem(STORAGE_LOC_KEY, JSON.stringify(fullLoc));
+            loadNews(fullLoc, true);
+          })
+          .finally(() => setDetectingGps(false));
+      },
+      () => {
+        setDetectingGps(false);
+        loadWeather(undefined);
+      },
+      { timeout: 9000 }
+    );
+  };
+
+  const handleRequestPermission = async () => {
+    if (!('Notification' in window)) return;
+    const res = await Notification.requestPermission();
+    setPermission(res);
+  };
+
+  const handleSendTestAlert = () => {
+    const sample = newsFeed?.items.find((i) => i.marketImpact.hasMarketImpact) ?? newsFeed?.items[0];
+    const testItem: NewsItem = sample ?? {
+      id: `test-${Date.now()}`,
+      title: 'Central Bank signals steady policy outlook as global tech stocks rally',
+      summary: 'Sample breaking news alert from PulseWire.',
+      url: 'https://www.bbc.com/news',
+      source: 'PulseWire Live',
+      sourceRegion: 'Global',
+      category: 'markets',
+      publishedAt: new Date().toISOString(),
+      isBreaking: true,
+      importanceScore: 90,
+      marketImpact: {
+        hasMarketImpact: true,
+        direction: 'UP',
+        confidence: 84,
+        magnitude: 'HIGH',
+        summary: 'Bullish policy tone supports equity sentiment.',
+        affectedAssets: ['NIFTY 50', 'S&P 500', 'NASDAQ'],
+        bullishSignals: ['Supportive central bank stance'],
+        bearishSignals: [],
+      },
+    };
+
+    const alertLog: AlertLogItem = {
+      id: `test-${Date.now()}`,
+      title: testItem.title,
+      source: testItem.source,
+      direction: testItem.marketImpact.direction,
+      url: testItem.url,
+      receivedAt: new Date().toISOString(),
+    };
+    setAlerts((prev) => [alertLog, ...prev]);
+    setToastAlert(alertLog);
+    triggerSystemNotification(testItem);
+  };
+
+  const filteredItems = useMemo(() => {
+    const items = newsFeed?.items ?? [];
+    return items.filter((item) => {
+      if (activeCategory === 'breaking' && !item.isBreaking && item.importanceScore < 72) return false;
+      if (activeCategory === 'markets') {
+        if (item.category !== 'markets' && !item.marketImpact.hasMarketImpact) return false;
+        if (marketFilter !== 'ALL' && item.marketImpact.direction !== marketFilter) return false;
+      } else if (activeCategory !== 'all' && activeCategory !== 'breaking' && item.category !== activeCategory) {
+        return false;
+      }
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.summary.toLowerCase().includes(q) ||
+          item.source.toLowerCase().includes(q) ||
+          item.marketImpact.affectedAssets.some((a) => a.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    });
+  }, [newsFeed, activeCategory, marketFilter, searchQuery]);
+
+  const tickerItems = useMemo(() => {
+    return (newsFeed?.items ?? []).filter((i) => i.isBreaking || i.marketImpact.hasMarketImpact).slice(0, 10);
+  }, [newsFeed]);
+
+  const defaultSummary = newsFeed?.marketPulseSummary ?? {
+    overallBias: 'NEUTRAL' as MarketDirection,
+    upCount: 0,
+    downCount: 0,
+    volatileCount: 0,
+  };
+
+  return (
+    <div
+      className={`min-h-screen transition-colors pb-20 lg:pb-8 ${
+        darkMode ? 'bg-[#090D16] text-slate-100' : 'bg-slate-100 text-slate-900'
+      }`}
+    >
+      {/* Live Breaking & Stock Impact Ticker */}
+      {tickerItems.length > 0 && (
+        <div className="border-b border-slate-800/90 bg-[#060A12] text-xs py-1.5 overflow-hidden">
+          <div className="animate-ticker flex items-center gap-8 px-4">
+            {[...tickerItems, ...tickerItems].map((item, idx) => (
+              <a
+                key={`${item.id}-${idx}`}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 whitespace-nowrap text-slate-300 hover:text-cyan-300 transition"
+              >
+                <span className="font-bold text-cyan-400">[{item.source}]</span>
+                <span>{item.title}</span>
+                {item.marketImpact.hasMarketImpact && (
+                  <span
+                    className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      item.marketImpact.direction === 'UP'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : item.marketImpact.direction === 'DOWN'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {item.marketImpact.direction === 'UP' ? '▲ UP' : item.marketImpact.direction === 'DOWN' ? '▼ DOWN' : '◆ VOLATILE'}
+                  </span>
+                )}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Top Sticky Header */}
+      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0B1221]/90 backdrop-blur-md">
+        <div className="mx-auto max-w-7xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <Logo />
+
+          {/* Search input */}
+          <div className="order-3 lg:order-2 w-full lg:w-96 relative">
+            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search global news, stocks (NIFTY, S&P), sports, movies..."
+              className="w-full rounded-xl border border-slate-700/80 bg-slate-900/90 py-2 pl-9 pr-8 text-xs text-white placeholder-slate-400 focus:border-cyan-500 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* Right actions */}
+          <div className="order-2 lg:order-3 flex items-center gap-2">
+            {weather && (
+              <button
+                onClick={() => setMobileView('weather')}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-500/50 transition cursor-pointer"
+              >
+                <MapPin size={13} className="text-rose-400" />
+                <span className="max-w-[140px] truncate">{weather.location.name}</span>
+                <span className="font-mono-num font-bold text-cyan-300">{Math.round(weather.current.temperatureC)}°C</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => loadNews(location, true)}
+              disabled={loadingNews}
+              title="Refresh all global news feeds"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300 transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loadingNews ? 'animate-spin text-cyan-400' : ''} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setNotifOpen(true);
+                setUnreadCount(0);
+              }}
+              className="relative rounded-xl border border-slate-700/80 bg-slate-900/80 p-2 text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300 transition cursor-pointer"
+              aria-label="Notifications"
+            >
+              <Bell size={16} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              className="rounded-xl border border-slate-700/80 bg-slate-900/80 p-2 text-slate-200 hover:border-cyan-500/50 transition cursor-pointer"
+              title="Toggle theme"
+              aria-label="Toggle theme"
+            >
+              {darkMode ? <Sun size={16} className="text-amber-300" /> : <Moon size={16} className="text-indigo-400" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Category Pills Bar */}
+        <div className="mx-auto max-w-7xl px-4 pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {CATEGORY_TABS.map((tab) => {
+            const active = activeCategory === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setActiveCategory(tab.id);
+                  setMobileView('feed');
+                }}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? 'bg-cyan-500 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]'
+                    : 'border border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700 hover:text-white'
+                }`}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Main Content Layout */}
+      <main className="mx-auto max-w-7xl px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left/Main News Feed Column */}
+        <div className={`lg:col-span-8 space-y-4 ${mobileView !== 'feed' ? 'hidden lg:block' : ''}`}>
+          {/* Feed Header Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="font-display text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                <span>
+                  {activeCategory === 'local'
+                    ? `Local Major Events — ${weather?.location.region || weather?.location.name || 'Your Region'}`
+                    : CATEGORY_TABS.find((t) => t.id === activeCategory)?.label}
+                </span>
+                <span className="font-mono-num rounded-full bg-slate-800 px-2 py-0.5 text-xs text-cyan-300">
+                  {filteredItems.length}
+                </span>
+              </h1>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Scanning {newsFeed?.sourcesChecked.length ?? 0} world-famous outlets • Updated{' '}
+                {newsFeed ? new Date(newsFeed.lastUpdated).toLocaleTimeString() : '...'}
+              </p>
+            </div>
+
+            {activeCategory === 'markets' && (
+              <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 p-1">
+                {(['ALL', 'UP', 'DOWN'] as const).map((dir) => (
+                  <button
+                    key={dir}
+                    onClick={() => setMarketFilter(dir)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                      marketFilter === dir
+                        ? dir === 'UP'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : dir === 'DOWN'
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-cyan-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {dir === 'ALL' ? 'All Movers' : dir === 'UP' ? '▲ Stock UP' : '▼ Stock DOWN'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* News Items */}
+          {loadingNews && !newsFeed ? (
+            <div className="space-y-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="h-36 rounded-2xl border border-slate-800 bg-slate-900/60 animate-pulse" />
+              ))}
+            </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-slate-300">No stories match your current filter.</p>
+              <button
+                onClick={() => {
+                  setActiveCategory('all');
+                  setSearchQuery('');
+                  setMarketFilter('ALL');
+                }}
+                className="rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer"
+              >
+                Show All Top News
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredItems.map((item, idx) => (
+                <NewsCard key={item.id} item={item} featured={idx === 0 && activeCategory === 'all' && !searchQuery} />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Right Sidebar: Weather + Market Pulse + Sources */}
+        <aside className="lg:col-span-4 space-y-5">
+          <div className={mobileView === 'weather' || mobileView === 'feed' ? 'block' : 'hidden lg:block'}>
+            <WeatherWidget
+              weather={weather}
+              loading={loadingWeather}
+              onSelectLocation={handleSelectLocation}
+              onDetectGps={handleDetectGps}
+              detectingGps={detectingGps}
+            />
+          </div>
+
+          <div className={mobileView === 'markets' || mobileView === 'feed' ? 'block' : 'hidden lg:block'}>
+            <MarketPulsePanel summary={defaultSummary} />
+          </div>
+
+          {/* Active Famous Sources List */}
+          <section className="rounded-2xl border border-slate-800/80 bg-[#0F172A]/85 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                Verified News Network
+              </span>
+              <span className="font-mono-num text-[11px] text-emerald-400 font-semibold">
+                {newsFeed?.sourcesChecked.length ?? 0}/{newsFeed?.totalSources ?? 16} Online
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(newsFeed?.sourcesChecked ?? []).map((src) => (
+                <span
+                  key={src}
+                  className="rounded-lg border border-slate-800 bg-slate-900/90 px-2 py-1 text-[11px] text-slate-300"
+                >
+                  {src}
+                </span>
+              ))}
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      {/* Mobile App Bottom Navigation */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-800 bg-[#0B1221]/95 backdrop-blur-md grid grid-cols-5 py-1.5">
+        <button
+          onClick={() => {
+            setMobileView('feed');
+            setActiveCategory('all');
+          }}
+          className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium ${
+            mobileView === 'feed' && activeCategory !== 'local' ? 'text-cyan-400' : 'text-slate-400'
+          }`}
+        >
+          <Newspaper size={18} />
+          News
+        </button>
+        <button
+          onClick={() => setMobileView('markets')}
+          className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium ${
+            mobileView === 'markets' ? 'text-cyan-400' : 'text-slate-400'
+          }`}
+        >
+          <Activity size={18} />
+          Stocks
+        </button>
+        <button
+          onClick={() => setMobileView('weather')}
+          className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium ${
+            mobileView === 'weather' ? 'text-cyan-400' : 'text-slate-400'
+          }`}
+        >
+          <CloudSun size={18} />
+          Weather
+        </button>
+        <button
+          onClick={() => {
+            setMobileView('feed');
+            setActiveCategory('local');
+          }}
+          className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium ${
+            mobileView === 'feed' && activeCategory === 'local' ? 'text-cyan-400' : 'text-slate-400'
+          }`}
+        >
+          <MapPin size={18} />
+          Local
+        </button>
+        <button
+          onClick={() => {
+            setNotifOpen(true);
+            setUnreadCount(0);
+          }}
+          className="relative flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium text-slate-400"
+        >
+          <Bell size={18} />
+          Alerts
+          {unreadCount > 0 && <span className="absolute top-0.5 right-4 h-2 w-2 rounded-full bg-rose-500" />}
+        </button>
+      </nav>
+
+      {/* Live Toast Notification Banner */}
+      {toastAlert && (
+        <div className="fixed bottom-20 lg:bottom-5 right-4 left-4 sm:left-auto sm:w-96 z-50 rounded-2xl border border-cyan-500/40 bg-[#0B1221]/95 p-4 shadow-2xl backdrop-blur-md">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-400">
+              <Sparkles size={14} />
+              <span>BREAKING ALERT • {toastAlert.source}</span>
+            </div>
+            <button onClick={() => setToastAlert(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <X size={14} />
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs font-semibold text-white leading-snug">{toastAlert.title}</p>
+          {toastAlert.direction && toastAlert.direction !== 'NEUTRAL' && (
+            <p
+              className={`mt-1 text-[11px] font-bold ${
+                toastAlert.direction === 'UP'
+                  ? 'text-emerald-400'
+                  : toastAlert.direction === 'DOWN'
+                    ? 'text-rose-400'
+                    : 'text-amber-400'
+              }`}
+            >
+              Market Impact Signal: {toastAlert.direction}
+            </p>
+          )}
+        </div>
+      )}
+
+      <NotificationCenter
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        permission={permission}
+        onRequestPermission={handleRequestPermission}
+        onSendTestAlert={handleSendTestAlert}
+        alerts={alerts}
+        prefs={prefs}
+        onTogglePref={(key) => setPrefs((p) => ({ ...p, [key]: !p[key] }))}
+        onClearAlerts={() => setAlerts([])}
+      />
+    </div>
+  );
+}
+
+export default App;
