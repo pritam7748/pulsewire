@@ -53,6 +53,12 @@ export const UI_TEXT = {
       assessment: 'Market Impact Assessment',
       magnitude: 'Magnitude',
     },
+    reader: {
+      backToFeed: 'Back to News',
+      loadingArticle: 'Loading full story inside PulseWire...',
+      minRead: 'min read',
+      visitSource: 'Original Publisher',
+    },
     marketPanel: {
       eyebrow: 'Market Impact Engine',
       title: 'Live News Sentiment',
@@ -159,6 +165,12 @@ export const UI_TEXT = {
       read: 'পড়ুন',
       assessment: 'শেয়ার বাজার প্রভাব বিশ্লেষণ',
       magnitude: 'প্রভাবের মাত্রা',
+    },
+    reader: {
+      backToFeed: 'খবরের তালিকায় ফিরুন',
+      loadingArticle: 'অ্যাপের ভেতরে পুরো খবর লোড হচ্ছে...',
+      minRead: 'মিনিট পড়া',
+      visitSource: 'মূল ওয়েবসাইট দেখুন',
     },
     marketPanel: {
       eyebrow: 'শেয়ার বাজার প্রভাব ইঞ্জিন',

@@ -1,0 +1,127 @@
+import { Geolocation } from '@capacitor/geolocation';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import type { NewsItem } from '../../shared/types';
+
+export function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
+export async function getPhoneLocation(): Promise<{ latitude: number; longitude: number } | null> {
+  if (isCapacitorNative()) {
+    try {
+      const perm = await Geolocation.checkPermissions();
+      if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+        const req = await Geolocation.requestPermissions();
+        if (req.location !== 'granted' && req.coarseLocation !== 'granted') {
+          return null;
+        }
+      }
+      const pos = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+      return {
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: false, timeout: 9000 }
+      );
+    });
+  }
+
+  return null;
+}
+
+export async function checkAppNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (isCapacitorNative()) {
+    try {
+      const res = await LocalNotifications.checkPermissions();
+      return res.display === 'granted' ? 'granted' : res.display === 'denied' ? 'denied' : 'default';
+    } catch {
+      return 'default';
+    }
+  }
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    return Notification.permission;
+  }
+  return 'unsupported';
+}
+
+export async function requestAppNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (isCapacitorNative()) {
+    try {
+      const res = await LocalNotifications.requestPermissions();
+      return res.display === 'granted' ? 'granted' : 'denied';
+    } catch {
+      return 'denied';
+    }
+  }
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    return await Notification.requestPermission();
+  }
+  return 'unsupported';
+}
+
+export async function sendNativeOrWebNotification(
+  item: Pick<NewsItem, 'title' | 'source' | 'url' | 'marketImpact'>
+) {
+  const impactTag = item.marketImpact.hasMarketImpact ? ` [${item.marketImpact.direction}]` : '';
+  const title = `PulseWire • ${item.source}${impactTag}`;
+  const body = item.title;
+
+  if (isCapacitorNative()) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display !== 'granted') {
+        const req = await LocalNotifications.requestPermissions();
+        if (req.display !== 'granted') return;
+      }
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: Math.floor(Date.now() % 2147483000),
+            title,
+            body,
+            schedule: { at: new Date(Date.now() + 250) },
+            extra: { url: item.url },
+          },
+        ],
+      });
+    } catch {
+      // ignore notification error on native
+    }
+    return;
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.ready
+      .then((reg) =>
+        reg.showNotification(title, {
+          body,
+          icon: './icons/icon-192.png',
+          badge: './icons/icon-64.png',
+          data: { url: item.url },
+        })
+      )
+      .catch(() => {
+        new Notification(title, { body, icon: './icons/icon-192.png' });
+      });
+  } else {
+    new Notification(title, { body, icon: './icons/icon-192.png' });
+  }
+}

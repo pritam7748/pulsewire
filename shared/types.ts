@@ -25,6 +25,7 @@ export interface NewsItem {
   id: string;
   title: string;
   summary: string;
+  fullContent?: string;
   url: string;
   source: string;
   sourceRegion: string;
@@ -35,6 +36,14 @@ export interface NewsItem {
   importanceScore: number; // 0 to 100
   marketImpact: MarketImpact;
   localRelevance?: string;
+}
+
+export interface ArticleContentResponse {
+  title: string;
+  paragraphs: string[];
+  imageUrl?: string;
+  sourceName?: string;
+  readingTimeMin: number;
 }
 
 export interface WeatherCurrent {

@@ -1,4 +1,5 @@
 import type {
+  ArticleContentResponse,
   LocationSearchResult,
   MarketImpact,
   NewsFeedResponse,
@@ -65,6 +66,8 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
   const country = location?.country || 'India';
   const localQuery = encodeURIComponent(`${city} ${region} news`);
 
+  const isWestBengal = /west bengal|kolkata|howrah|siliguri|durgapur|asansol/i.test(`${city} ${region}`);
+
   const feeds = [
     { name: 'BBC World', region: 'Global', category: 'breaking' as const, url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
     { name: 'NYT World', region: 'USA / Global', category: 'world' as const, url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml' },
@@ -75,6 +78,14 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
     { name: 'Variety', region: 'Cinema', category: 'movies' as const, url: 'https://variety.com/feed/' },
     { name: 'TechCrunch', region: 'Tech', category: 'tech' as const, url: 'https://techcrunch.com/feed/' },
     { name: `Local (${region || city})`, region: region || city, category: 'local' as const, url: `https://news.google.com/rss/search?q=${localQuery}&hl=en-IN&gl=IN&ceid=IN:en` },
+    ...(isWestBengal
+      ? [
+          { name: 'Anandabazar Patrika', region: 'West Bengal', category: 'local' as const, url: 'https://news.google.com/rss/search?q=anandabazar&hl=bn&gl=IN&ceid=IN:bn' },
+          { name: 'R Bangla (Republic)', region: 'West Bengal', category: 'local' as const, url: 'https://news.google.com/rss/search?q=republic+bangla&hl=bn&gl=IN&ceid=IN:bn' },
+          { name: 'ABP Ananda', region: 'West Bengal', category: 'local' as const, url: 'https://news.google.com/rss/search?q=abp+ananda&hl=bn&gl=IN&ceid=IN:bn' },
+          { name: 'Sangbad Pratidin', region: 'West Bengal', category: 'local' as const, url: 'https://www.sangbadpratidin.in/feed/' },
+        ]
+      : []),
   ];
 
   const items: NewsItem[] = [];
@@ -89,6 +100,7 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
         items?: Array<{
           title?: string;
           description?: string;
+          content?: string;
           link?: string;
           pubDate?: string;
           thumbnail?: string;
@@ -98,13 +110,15 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
       sourcesChecked.push(f.name);
       for (const raw of json.items.slice(0, 7)) {
         const title = (raw.title || '').trim();
-        const summary = (raw.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+        const fullClean = (raw.content || raw.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        const summary = fullClean.slice(0, 220);
         if (!title || !raw.link) continue;
         const { marketImpact, importanceScore } = analyzeMarketImpactClient(title, summary, f.category);
         items.push({
           id: `${f.name}-${title.slice(0, 24)}`,
           title,
           summary: summary || `Coverage from ${f.name}`,
+          fullContent: fullClean.length > 200 ? fullClean : undefined,
           url: raw.link,
           source: f.name,
           sourceRegion: f.region,
@@ -339,4 +353,71 @@ export async function analyzeHeadlineApi(
     // Fallback
   }
   return analyzeMarketImpactClient(title, summary, 'markets');
+}
+
+export async function fetchArticleContent(item: NewsItem): Promise<ArticleContentResponse> {
+  // 1. Try backend extractor when Node server is running
+  try {
+    const res = await fetch(`${API_BASE}/api/article?url=${encodeURIComponent(item.url)}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as ArticleContentResponse;
+      if (data.paragraphs && data.paragraphs.length >= 2) {
+        return data;
+      }
+    }
+  } catch {
+    // Fallback to client-side reader extraction
+  }
+
+  // 2. Try r.jina.ai clean reader extraction (CORS enabled) for GitHub Pages / Android APK
+  try {
+    const r = await fetch(`https://r.jina.ai/${item.url}`, { signal: AbortSignal.timeout(10000) });
+    if (r.ok) {
+      const md = await r.text();
+      const lines = md
+        .split(/\r?\n/)
+        .map((l) => l.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^#+\s*/, '').trim())
+        .filter(
+          (l) =>
+            l.length >= 55 &&
+            !/^(Title:|URL Source:|Markdown Content:|Published Time:|Image|http|!\[|Menu|Login|Sign Up|Subscribe|Advertisement|Cookie|Privacy)/i.test(l)
+        );
+      if (lines.length >= 2) {
+        const words = lines.slice(0, 16).join(' ').split(/\s+/).length;
+        return {
+          title: item.title,
+          paragraphs: lines.slice(0, 16),
+          imageUrl: item.imageUrl,
+          sourceName: item.source,
+          readingTimeMin: Math.max(1, Math.round(words / 180)),
+        };
+      }
+    }
+  } catch {
+    // Fallback to preserved RSS fullContent
+  }
+
+  const baseText = item.fullContent || item.summary;
+  const fallbackParagraphs = baseText
+    .split(/(?<=[.।!?])\s+/)
+    .reduce<string[]>((acc, sentence) => {
+      const last = acc[acc.length - 1];
+      if (!last || last.length > 260) {
+        acc.push(sentence);
+      } else {
+        acc[acc.length - 1] = `${last} ${sentence}`;
+      }
+      return acc;
+    }, [])
+    .filter(Boolean);
+
+  return {
+    title: item.title,
+    paragraphs: fallbackParagraphs.length > 0 ? fallbackParagraphs : [item.summary],
+    imageUrl: item.imageUrl,
+    sourceName: item.source,
+    readingTimeMin: 1,
+  };
 }

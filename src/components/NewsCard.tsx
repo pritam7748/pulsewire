@@ -19,6 +19,7 @@ interface NewsCardProps {
   featured?: boolean;
   lang?: AppLang;
   translated?: TranslatedNewsFields;
+  onOpenArticle: (item: NewsItem) => void;
 }
 
 function formatTimeAgo(iso: string, lang: AppLang): string {
@@ -41,7 +42,13 @@ const CATEGORY_STYLES: Record<string, string> = {
   world: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
 };
 
-export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false, lang = 'en', translated }) => {
+export const NewsCard: React.FC<NewsCardProps> = ({
+  item,
+  featured = false,
+  lang = 'en',
+  translated,
+  onOpenArticle,
+}) => {
   const [expanded, setExpanded] = useState(false);
   const { marketImpact } = item;
   const t = UI_TEXT[lang];
@@ -123,9 +130,13 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false, lang
               featured ? 'text-xl sm:text-2xl' : 'text-base sm:text-lg'
             }`}
           >
-            <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline decoration-cyan-500/50">
+            <button
+              type="button"
+              onClick={() => onOpenArticle(item)}
+              className="text-left hover:underline decoration-cyan-500/50 cursor-pointer"
+            >
               {displayTitle}
-            </a>
+            </button>
           </h3>
 
           {/* Summary */}
@@ -158,14 +169,13 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false, lang
                   {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
               )}
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-cyan-500 hover:text-slate-950 transition"
+              <button
+                type="button"
+                onClick={() => onOpenArticle(item)}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-cyan-500 hover:text-slate-950 transition cursor-pointer"
               >
                 {t.card.read} <ExternalLink size={11} />
-              </a>
+              </button>
             </div>
           </div>
 
@@ -197,11 +207,10 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false, lang
 
         {/* Optional thumbnail */}
         {item.imageUrl && (
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`shrink-0 overflow-hidden rounded-xl border border-slate-800 bg-slate-900 ${
+          <button
+            type="button"
+            onClick={() => onOpenArticle(item)}
+            className={`shrink-0 overflow-hidden rounded-xl border border-slate-800 bg-slate-900 cursor-pointer ${
               featured ? 'w-full sm:w-56 h-44 sm:h-auto' : 'w-full sm:w-36 h-36 sm:h-28'
             }`}
           >
@@ -214,7 +223,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false, lang
               }}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
-          </a>
+          </button>
         )}
       </div>
     </article>

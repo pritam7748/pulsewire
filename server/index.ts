@@ -93,6 +93,92 @@ app.get('/api/news', async (req, res) => {
   }
 });
 
+app.get('/api/article', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+    res.status(400).json({ error: 'Valid http/https url is required' });
+    return;
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|::1)/i.test(parsed.hostname)) {
+      res.status(400).json({ error: 'Disallowed host' });
+      return;
+    }
+
+    const r = await fetch(rawUrl, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: AbortSignal.timeout(9000),
+    });
+
+    const html = r.ok ? await r.text() : '';
+    const ogImgMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+
+    const pMatches = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+      .map((m) =>
+        m[1]
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/&amp;/gi, '&')
+          .replace(/&quot;/gi, '"')
+          .replace(/&#39;/gi, "'")
+          .replace(/\s+/g, ' ')
+          .trim()
+      )
+      .filter(
+        (p) =>
+          p.length >= 45 &&
+          !/^(cookie|privacy|subscribe|sign in|advertisement|all rights reserved|follow us)/i.test(p)
+      );
+
+    if (pMatches.length >= 2) {
+      const wordCount = pMatches.join(' ').split(/\s+/).length;
+      res.json({
+        title: titleMatch?.[1]?.replace(/\s+/g, ' ').trim() || '',
+        paragraphs: pMatches.slice(0, 18),
+        imageUrl: ogImgMatch?.[1],
+        readingTimeMin: Math.max(1, Math.round(wordCount / 180)),
+      });
+      return;
+    }
+
+    // Fallback to r.jina.ai clean reader extraction for JS-rendered / Google News redirect URLs
+    const jinaRes = await fetch(`https://r.jina.ai/${rawUrl}`, { signal: AbortSignal.timeout(9000) });
+    if (jinaRes.ok) {
+      const md = await jinaRes.text();
+      const lines = md
+        .split(/\r?\n/)
+        .map((l) => l.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^#+\s*/, '').trim())
+        .filter(
+          (l) =>
+            l.length >= 55 &&
+            !/^(Title:|URL Source:|Markdown Content:|Published Time:|Image|http|!\[|Menu|Login|Sign Up|Subscribe|Advertisement)/i.test(l)
+        );
+      if (lines.length > 0) {
+        const wordCount = lines.slice(0, 16).join(' ').split(/\s+/).length;
+        res.json({
+          title: '',
+          paragraphs: lines.slice(0, 16),
+          imageUrl: ogImgMatch?.[1],
+          readingTimeMin: Math.max(1, Math.round(wordCount / 180)),
+        });
+        return;
+      }
+    }
+
+    res.json({ title: '', paragraphs: [], readingTimeMin: 1 });
+  } catch (err) {
+    console.error('Article reader error:', err);
+    res.json({ title: '', paragraphs: [], readingTimeMin: 1 });
+  }
+});
+
 app.post('/api/analyze-impact', (req, res) => {
   const { title, summary } = req.body as { title?: string; summary?: string };
   if (!title || typeof title !== 'string') {

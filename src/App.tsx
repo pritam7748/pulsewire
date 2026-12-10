@@ -27,6 +27,7 @@ import { Logo } from './components/Logo';
 import { WeatherWidget } from './components/WeatherWidget';
 import { MarketPulsePanel } from './components/MarketPulsePanel';
 import { NewsCard } from './components/NewsCard';
+import { ArticleReaderModal } from './components/ArticleReaderModal';
 import { NotificationCenter, triggerSystemNotification, type AlertLogItem } from './components/NotificationCenter';
 import { UI_TEXT, type AppLang } from './utils/i18n';
 import {
@@ -34,6 +35,12 @@ import {
   translateToBengali,
   type TranslatedNewsFields,
 } from './utils/translator';
+import {
+  checkAppNotificationPermission,
+  getPhoneLocation,
+  isCapacitorNative,
+  requestAppNotificationPermission,
+} from './utils/nativeBridge';
 
 const CATEGORY_ICONS: Record<NewsCategory, React.ReactNode> = {
   all: <Newspaper size={14} />,
@@ -60,12 +67,6 @@ const CATEGORY_ORDER: NewsCategory[] = [
 const STORAGE_LOC_KEY = 'pulsewire_user_location_v1';
 const STORAGE_LANG_KEY = 'pulsewire_lang_v1';
 const LATEST_APK_URL = 'https://github.com/pritam7748/pulsewire/releases/latest/download/pulsewire-latest.apk';
-
-function isCapacitorNative(): boolean {
-  if (typeof window === 'undefined') return false;
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  return Boolean(cap?.isNativePlatform?.());
-}
 
 export function App() {
   const [darkMode, setDarkMode] = useState(true);
@@ -98,6 +99,7 @@ export function App() {
 
   const [translations, setTranslations] = useState<Record<string, TranslatedNewsFields>>({});
   const [translating, setTranslating] = useState(false);
+  const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null);
 
   // Notifications state
   const [notifOpen, setNotifOpen] = useState(false);
@@ -206,10 +208,56 @@ export function App() {
     [pushIncomingAlert]
   );
 
-  // Initial load
+  // Initial load: check phone notification permission & try phone GPS if no location saved
   useEffect(() => {
-    loadWeather(location);
-    loadNews(location, false);
+    checkAppNotificationPermission().then((perm) => {
+      setPermission(perm);
+      if (isCapacitorNative() && perm === 'default') {
+        requestAppNotificationPermission().then(setPermission);
+      }
+    });
+
+    if (!location) {
+      getPhoneLocation().then((coords) => {
+        if (coords) {
+          const gpsLoc: UserLocation = {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            name: '',
+            region: '',
+            country: '',
+            displayLabel: 'GPS Location',
+          };
+          fetchWeatherReport(gpsLoc).then((rep) => {
+            const fullLoc: UserLocation = {
+              latitude: rep.location.latitude,
+              longitude: rep.location.longitude,
+              name: rep.location.name,
+              region: rep.location.region,
+              country: rep.location.country,
+              displayLabel: rep.location.displayLabel,
+            };
+            setWeather(rep);
+            setLocation(fullLoc);
+            try {
+              localStorage.setItem(STORAGE_LOC_KEY, JSON.stringify(fullLoc));
+            } catch {
+              // ignore
+            }
+            loadNews(fullLoc, false);
+          }).catch(() => {
+            loadWeather(undefined);
+            loadNews(undefined, false);
+          });
+        } else {
+          loadWeather(undefined);
+          loadNews(undefined, false);
+        }
+      });
+    } else {
+      loadWeather(location);
+      loadNews(location, false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -237,11 +285,11 @@ export function App() {
     };
   }, [location, loadNews, pushIncomingAlert]);
 
-  // Periodic background refresh every 3 minutes
+  // Periodic background refresh every 90 seconds so new breaking news triggers notifications
   useEffect(() => {
     const timer = setInterval(() => {
-      loadNews(location, false);
-    }, 180_000);
+      loadNews(location, true);
+    }, 90_000);
     return () => clearInterval(timer);
   }, [location, loadNews]);
 
@@ -323,47 +371,46 @@ export function App() {
     loadNews(loc, true);
   };
 
-  const handleDetectGps = () => {
-    if (!('geolocation' in navigator)) return;
+  const handleDetectGps = async () => {
     setDetectingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const gpsLoc: UserLocation = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          name: '',
-          region: '',
-          country: '',
-          displayLabel: 'GPS Location',
-        };
-        fetchWeatherReport(gpsLoc)
-          .then((rep) => {
-            const fullLoc: UserLocation = {
-              latitude: rep.location.latitude,
-              longitude: rep.location.longitude,
-              name: rep.location.name,
-              region: rep.location.region,
-              country: rep.location.country,
-              displayLabel: rep.location.displayLabel,
-            };
-            setWeather(rep);
-            setLocation(fullLoc);
-            localStorage.setItem(STORAGE_LOC_KEY, JSON.stringify(fullLoc));
-            loadNews(fullLoc, true);
-          })
-          .finally(() => setDetectingGps(false));
-      },
-      () => {
-        setDetectingGps(false);
-        loadWeather(undefined);
-      },
-      { timeout: 9000 }
-    );
+    try {
+      const coords = await getPhoneLocation();
+      if (!coords) {
+        await loadWeather(undefined);
+        return;
+      }
+      const gpsLoc: UserLocation = {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        name: '',
+        region: '',
+        country: '',
+        displayLabel: 'GPS Location',
+      };
+      const rep = await fetchWeatherReport(gpsLoc);
+      const fullLoc: UserLocation = {
+        latitude: rep.location.latitude,
+        longitude: rep.location.longitude,
+        name: rep.location.name,
+        region: rep.location.region,
+        country: rep.location.country,
+        displayLabel: rep.location.displayLabel,
+      };
+      setWeather(rep);
+      setLocation(fullLoc);
+      try {
+        localStorage.setItem(STORAGE_LOC_KEY, JSON.stringify(fullLoc));
+      } catch {
+        // ignore
+      }
+      await loadNews(fullLoc, true);
+    } finally {
+      setDetectingGps(false);
+    }
   };
 
   const handleRequestPermission = async () => {
-    if (!('Notification' in window)) return;
-    const res = await Notification.requestPermission();
+    const res = await requestAppNotificationPermission();
     setPermission(res);
   };
 
@@ -434,12 +481,11 @@ export function App() {
             {[...tickerItems, ...tickerItems].map((item, idx) => {
               const titleText = lang === 'bn' && translations[item.id]?.title ? translations[item.id].title : item.title;
               return (
-                <a
+                <button
+                  type="button"
                   key={`${item.id}-${idx}`}
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 whitespace-nowrap text-slate-300 hover:text-cyan-300 transition"
+                  onClick={() => setSelectedArticle(item)}
+                  className="inline-flex items-center gap-2 whitespace-nowrap text-slate-300 hover:text-cyan-300 transition cursor-pointer"
                 >
                   <span className="font-bold text-cyan-400">[{item.source}]</span>
                   <span>{titleText}</span>
@@ -460,7 +506,7 @@ export function App() {
                           : `◆ ${t.marketPanel.volatile}`}
                     </span>
                   )}
-                </a>
+                </button>
               );
             })}
           </div>
@@ -680,6 +726,7 @@ export function App() {
                   featured={idx === 0 && activeCategory === 'all' && !searchQuery}
                   lang={lang}
                   translated={translations[item.id]}
+                  onOpenArticle={(article) => setSelectedArticle(article)}
                 />
               ))}
             </div>
@@ -847,6 +894,13 @@ export function App() {
         onTogglePref={(key) => setPrefs((p) => ({ ...p, [key]: !p[key] }))}
         onClearAlerts={() => setAlerts([])}
         lang={lang}
+      />
+
+      <ArticleReaderModal
+        item={selectedArticle}
+        onClose={() => setSelectedArticle(null)}
+        lang={lang}
+        translated={selectedArticle ? translations[selectedArticle.id] : undefined}
       />
     </div>
   );

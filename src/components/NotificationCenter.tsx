@@ -2,6 +2,7 @@ import React from 'react';
 import { Bell, BellRing, CheckCircle2, ExternalLink, Sparkles, X } from 'lucide-react';
 import type { NewsItem } from '../../shared/types';
 import { UI_TEXT, type AppLang } from '../utils/i18n';
+import { sendNativeOrWebNotification } from '../utils/nativeBridge';
 
 export interface AlertLogItem {
   id: string;
@@ -180,26 +181,5 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 };
 
 export function triggerSystemNotification(item: Pick<NewsItem, 'title' | 'source' | 'url' | 'marketImpact'>) {
-  const impactTag = item.marketImpact.hasMarketImpact ? ` [Stock ${item.marketImpact.direction}]` : '';
-  const body = `${item.source}${impactTag}: ${item.title}`;
-
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.ready
-      .then((reg) =>
-        reg.showNotification('PulseWire Breaking Alert', {
-          body,
-          icon: './icons/icon-192.png',
-          badge: './icons/icon-64.png',
-          data: { url: item.url },
-        })
-      )
-      .catch(() => {
-        new Notification('PulseWire Breaking Alert', { body, icon: './icons/icon-192.png' });
-      });
-  } else {
-    new Notification('PulseWire Breaking Alert', { body, icon: './icons/icon-192.png' });
-  }
+  void sendNativeOrWebNotification(item);
 }

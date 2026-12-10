@@ -185,13 +185,43 @@ function buildLocalSources(city: string, region: string, country: string): FeedS
   });
 
   if (/west bengal|kolkata|howrah|siliguri|durgapur|asansol/i.test(`${city} ${region}`)) {
-    sources.push({
-      name: 'TOI Kolkata & WB',
-      region: 'West Bengal, India',
-      category: 'local',
-      url: 'https://timesofindia.indiatimes.com/rssfeeds/-2128830821.cms',
-      isBreakingSource: true,
-    });
+    sources.push(
+      {
+        name: 'Anandabazar Patrika',
+        region: 'West Bengal, India',
+        category: 'local',
+        url: 'https://news.google.com/rss/search?q=anandabazar&hl=bn&gl=IN&ceid=IN:bn',
+        isBreakingSource: true,
+      },
+      {
+        name: 'R Bangla (Republic)',
+        region: 'West Bengal, India',
+        category: 'local',
+        url: 'https://news.google.com/rss/search?q=republic+bangla&hl=bn&gl=IN&ceid=IN:bn',
+        isBreakingSource: true,
+      },
+      {
+        name: 'ABP Ananda',
+        region: 'West Bengal, India',
+        category: 'local',
+        url: 'https://news.google.com/rss/search?q=abp+ananda&hl=bn&gl=IN&ceid=IN:bn',
+        isBreakingSource: true,
+      },
+      {
+        name: 'Sangbad Pratidin',
+        region: 'West Bengal, India',
+        category: 'local',
+        url: 'https://www.sangbadpratidin.in/feed/',
+        isBreakingSource: true,
+      },
+      {
+        name: 'TOI Kolkata & WB',
+        region: 'West Bengal, India',
+        category: 'local',
+        url: 'https://timesofindia.indiatimes.com/rssfeeds/-2128830821.cms',
+        isBreakingSource: true,
+      }
+    );
   }
 
   return sources;
@@ -247,10 +277,11 @@ export async function fetchAggregatedNews(options: {
         const title = stripHtml(raw.title ?? '');
         if (!title || title.length < 12) continue;
 
-        const rawDesc = raw.contentSnippet || raw.content || raw.summary || '';
-        let summary = stripHtml(rawDesc);
+        const rawDesc = raw.contentEncoded || raw.content || raw.contentSnippet || raw.summary || '';
+        const fullClean = stripHtml(rawDesc);
+        let summary = fullClean;
         if (!summary || summary.length < 15) {
-          summary = `Reported by ${source.name} (${source.region}). Click to read the full coverage.`;
+          summary = `Reported by ${source.name} (${source.region}). Open to read full coverage inside the app.`;
         } else if (summary.length > 260) {
           summary = `${summary.slice(0, 257).trim()}...`;
         }
@@ -277,6 +308,7 @@ export async function fetchAggregatedNews(options: {
           id,
           title,
           summary,
+          fullContent: fullClean.length > 200 ? fullClean : undefined,
           url,
           source: source.name,
           sourceRegion: source.region,

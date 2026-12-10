@@ -104,6 +104,24 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          node -e '
+            const fs = require("fs");
+            const p = process.argv[1];
+            let xml = fs.readFileSync(p, "utf8");
+            const perms = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.POST_NOTIFICATIONS"
+            ];
+            for (const perm of perms) {
+              if (!xml.includes(perm)) {
+                xml = xml.replace("<manifest", `<manifest`).replace("</manifest>", `    <uses-permission android:name="${perm}" />\n</manifest>`);
+              }
+            }
+            fs.writeFileSync(p, xml);
+          ' "$MANIFEST"
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             dir="android/app/src/main/res/mipmap-$density"
