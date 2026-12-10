@@ -4,6 +4,7 @@ import {
   Bell,
   CloudSun,
   Cpu,
+  Download,
   Film,
   Flame,
   Globe,
@@ -11,6 +12,7 @@ import {
   Newspaper,
   RefreshCw,
   Search,
+  Smartphone,
   Sparkles,
   Sun,
   Moon,
@@ -38,6 +40,13 @@ const CATEGORY_TABS: Array<{ id: NewsCategory; label: string; icon: React.ReactN
 ];
 
 const STORAGE_LOC_KEY = 'pulsewire_user_location_v1';
+const LATEST_APK_URL = 'https://github.com/pritam7748/pulsewire/releases/latest/download/pulsewire-latest.apk';
+
+function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
 
 export function App() {
   const [darkMode, setDarkMode] = useState(true);
@@ -392,6 +401,20 @@ export function App() {
 
           {/* Right actions */}
           <div className="order-2 lg:order-3 flex items-center gap-2">
+            {!isCapacitorNative() && (
+              <a
+                href={LATEST_APK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Download Latest Android App (APK)"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.28)] hover:brightness-110 transition"
+              >
+                <Download size={14} />
+                <span className="hidden sm:inline">Download App</span>
+                <span className="sm:hidden">APK</span>
+              </a>
+            )}
+
             {weather && (
               <button
                 onClick={() => setMobileView('weather')}
@@ -578,6 +601,29 @@ export function App() {
               ))}
             </div>
           </section>
+
+          {!isCapacitorNative() && (
+            <section className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/40 via-[#0F172A] to-cyan-950/30 p-4 space-y-2.5 shadow-xl">
+              <div className="flex items-center gap-2">
+                <div className="rounded-xl bg-emerald-500/15 p-2 text-emerald-400 border border-emerald-500/25">
+                  <Smartphone size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">PulseWire Android App</h3>
+                  <p className="text-[11px] text-slate-400">Latest automated build from GitHub</p>
+                </div>
+              </div>
+              <a
+                href={LATEST_APK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110 transition"
+              >
+                <Download size={15} />
+                Download Latest APK
+              </a>
+            </section>
+          )}
         </aside>
       </main>
 
