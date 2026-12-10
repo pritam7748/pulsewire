@@ -104,10 +104,12 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
-          for dir in android/app/src/main/res/mipmap-*; do
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            dir="android/app/src/main/res/mipmap-$density"
             if [ -d "$dir" ]; then
-              cp public/icons/icon-512.png "$dir/ic_launcher.png" || true
-              cp public/icons/icon-512.png "$dir/ic_launcher_round.png" || true
+              cp public/icons/icon-512.png "$dir/ic_launcher.png"
+              cp public/icons/icon-512.png "$dir/ic_launcher_round.png"
             fi
           done
 
