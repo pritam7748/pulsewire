@@ -1,6 +1,7 @@
 import React from 'react';
 import { Bell, BellRing, CheckCircle2, ExternalLink, Sparkles, X } from 'lucide-react';
 import type { NewsItem } from '../../shared/types';
+import { UI_TEXT, type AppLang } from '../utils/i18n';
 
 export interface AlertLogItem {
   id: string;
@@ -25,6 +26,7 @@ interface NotificationCenterProps {
   };
   onTogglePref: (key: 'breaking' | 'marketMovers' | 'weatherWarnings') => void;
   onClearAlerts: () => void;
+  lang?: AppLang;
 }
 
 export const NotificationCenter: React.FC<NotificationCenterProps> = ({
@@ -37,8 +39,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   prefs,
   onTogglePref,
   onClearAlerts,
+  lang = 'en',
 }) => {
   if (!open) return null;
+  const t = UI_TEXT[lang].notifications;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
@@ -46,7 +50,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <BellRing size={18} className="text-cyan-400" />
-            <h2 className="font-display text-base font-bold text-white">Real-Time News Alerts</h2>
+            <h2 className="font-display text-base font-bold text-white">{t.title}</h2>
           </div>
           <button
             onClick={onClose}
@@ -58,10 +62,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          {/* Push Permission Card */}
           <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white">Device Push Notifications</span>
+              <span className="text-xs font-semibold text-white">{t.pushLabel}</span>
               <span
                 className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                   permission === 'granted'
@@ -74,34 +77,31 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 {permission}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Get instant desktop & mobile notifications whenever breaking world news, stock-moving events, or local severe weather alerts arrive.
-            </p>
+            <p className="text-[11px] text-slate-400 leading-relaxed">{t.pushDesc}</p>
             <div className="flex flex-wrap gap-2">
               {permission !== 'granted' && permission !== 'unsupported' && (
                 <button
                   onClick={onRequestPermission}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition cursor-pointer"
                 >
-                  <Bell size={13} /> Enable Notifications
+                  <Bell size={13} /> {t.enable}
                 </button>
               )}
               <button
                 onClick={onSendTestAlert}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/60 hover:text-cyan-300 transition cursor-pointer"
               >
-                <Sparkles size={13} /> Send Test Alert
+                <Sparkles size={13} /> {t.test}
               </button>
             </div>
           </div>
 
-          {/* Alert Filters */}
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Notify Me For</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t.notifyFor}</p>
             {[
-              { key: 'breaking' as const, label: 'Global & Local Breaking News' },
-              { key: 'marketMovers' as const, label: 'Stock Market Movers (UP / DOWN)' },
-              { key: 'weatherWarnings' as const, label: 'Official Local Weather Warnings' },
+              { key: 'breaking' as const, label: t.prefBreaking },
+              { key: 'marketMovers' as const, label: t.prefMarket },
+              { key: 'weatherWarnings' as const, label: t.prefWeather },
             ].map((opt) => (
               <label key={opt.key} className="flex items-center justify-between py-1 cursor-pointer">
                 <span className="text-xs text-slate-200">{opt.label}</span>
@@ -115,15 +115,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             ))}
           </div>
 
-          {/* Alert History */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Recent Alert Log ({alerts.length})
+                {t.recentLog} ({alerts.length})
               </span>
               {alerts.length > 0 && (
                 <button onClick={onClearAlerts} className="text-[11px] text-slate-400 hover:text-white cursor-pointer">
-                  Clear all
+                  {t.clearAll}
                 </button>
               )}
             </div>
@@ -131,7 +130,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             {alerts.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500">
                 <CheckCircle2 size={20} className="mx-auto mb-2 text-slate-600" />
-                Live stream connected. New breaking alerts will appear here.
+                {t.empty}
               </div>
             ) : (
               <div className="space-y-2">
@@ -153,7 +152,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                                 : 'text-amber-400'
                           }`}
                         >
-                          Market Impact: {a.direction}
+                          {UI_TEXT[lang].marketImpactSignal}: {a.direction}
                         </span>
                       ) : (
                         <span />
@@ -165,7 +164,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline"
                         >
-                          Open <ExternalLink size={10} />
+                          {t.open} <ExternalLink size={10} />
                         </a>
                       )}
                     </div>

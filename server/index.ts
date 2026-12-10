@@ -20,6 +20,40 @@ app.use(express.json());
 // Track SSE clients for real-time news notifications
 const sseClients = new Set<express.Response>();
 const seenBreakingIds = new Set<string>();
+const translationCache = new Map<string, string>();
+
+app.post('/api/translate', async (req, res) => {
+  const { text, target } = req.body as { text?: string; target?: string };
+  if (!text || typeof text !== 'string') {
+    res.status(400).json({ error: 'text is required' });
+    return;
+  }
+  const tl = target === 'bn' ? 'bn' : 'en';
+  const clean = text.trim().slice(0, 480);
+  const key = `${tl}|${clean}`;
+  const cached = translationCache.get(key);
+  if (cached) {
+    res.json({ translatedText: cached });
+    return;
+  }
+
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|${tl}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (r.ok) {
+      const json = (await r.json()) as { responseData?: { translatedText?: string } };
+      const translated = json.responseData?.translatedText?.trim();
+      if (translated && !/MYMEMORY WARNING/i.test(translated)) {
+        translationCache.set(key, translated);
+        res.json({ translatedText: translated });
+        return;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  res.json({ translatedText: clean });
+});
 
 function broadcastNewsAlert(item: NewsItem) {
   const payload = JSON.stringify({

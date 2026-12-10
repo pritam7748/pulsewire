@@ -11,20 +11,24 @@ import {
   MapPin,
 } from 'lucide-react';
 import type { NewsItem } from '../../shared/types';
+import { UI_TEXT, type AppLang } from '../utils/i18n';
+import type { TranslatedNewsFields } from '../utils/translator';
 
 interface NewsCardProps {
   item: NewsItem;
   featured?: boolean;
+  lang?: AppLang;
+  translated?: TranslatedNewsFields;
 }
 
-function formatTimeAgo(iso: string): string {
+function formatTimeAgo(iso: string, lang: AppLang): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const mins = Math.max(1, Math.floor(diffMs / 60000));
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return lang === 'bn' ? `${mins} মি. আগে` : `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return lang === 'bn' ? `${hrs} ঘ. আগে` : `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
+  return lang === 'bn' ? `${days} দিন আগে` : `${days}d ago`;
 }
 
 const CATEGORY_STYLES: Record<string, string> = {
@@ -37,9 +41,18 @@ const CATEGORY_STYLES: Record<string, string> = {
   world: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
 };
 
-export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) => {
+export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false, lang = 'en', translated }) => {
   const [expanded, setExpanded] = useState(false);
   const { marketImpact } = item;
+  const t = UI_TEXT[lang];
+
+  const displayTitle = lang === 'bn' && translated?.title ? translated.title : item.title;
+  const displaySummary = lang === 'bn' && translated?.summary ? translated.summary : item.summary;
+  const displayImpactSummary =
+    lang === 'bn' && translated?.impactSummary ? translated.impactSummary : marketImpact.summary;
+
+  const categoryLabel =
+    t.categories[item.category as keyof typeof t.categories] || item.category;
 
   const renderMarketBadge = () => {
     if (!marketImpact.hasMarketImpact) return null;
@@ -48,7 +61,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
       return (
         <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
           <ArrowUpRight size={13} />
-          STOCK UP • {marketImpact.confidence}%
+          {t.card.stockUp} • {marketImpact.confidence}%
         </span>
       );
     }
@@ -56,14 +69,14 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
       return (
         <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-bold text-rose-300">
           <ArrowDownRight size={13} />
-          STOCK DOWN • {marketImpact.confidence}%
+          {t.card.stockDown} • {marketImpact.confidence}%
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
         <Activity size={12} />
-        VOLATILE • {marketImpact.confidence}%
+        {t.card.volatile} • {marketImpact.confidence}%
       </span>
     );
   };
@@ -82,7 +95,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             {item.isBreaking && (
               <span className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 font-bold uppercase tracking-wider text-white">
-                <Flame size={11} /> Breaking
+                <Flame size={11} /> {t.card.breaking}
               </span>
             )}
             <span
@@ -90,12 +103,12 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
                 CATEGORY_STYLES[item.category] || CATEGORY_STYLES.world
               }`}
             >
-              {item.category}
+              {categoryLabel}
             </span>
             <span className="font-semibold text-slate-200">{item.source}</span>
             <span className="text-slate-500">•</span>
             <span className="inline-flex items-center gap-1 text-slate-400">
-              <Clock size={11} /> {formatTimeAgo(item.publishedAt)}
+              <Clock size={11} /> {formatTimeAgo(item.publishedAt, lang)}
             </span>
             {item.localRelevance && (
               <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-violet-300">
@@ -111,13 +124,13 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
             }`}
           >
             <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline decoration-cyan-500/50">
-              {item.title}
+              {displayTitle}
             </a>
           </h3>
 
           {/* Summary */}
           <p className="text-xs sm:text-sm text-slate-300/90 leading-relaxed line-clamp-3">
-            {item.summary}
+            {displaySummary}
           </p>
 
           {/* Market impact & link bar */}
@@ -141,7 +154,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
                   onClick={() => setExpanded((v) => !v)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:border-cyan-500/50 transition cursor-pointer"
                 >
-                  Impact Details
+                  {t.card.impactDetails}
                   {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
               )}
@@ -151,7 +164,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-cyan-500 hover:text-slate-950 transition"
               >
-                Read <ExternalLink size={11} />
+                {t.card.read} <ExternalLink size={11} />
               </a>
             </div>
           </div>
@@ -160,12 +173,12 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
           {expanded && marketImpact.hasMarketImpact && (
             <div className="mt-2 rounded-xl border border-slate-700/80 bg-slate-950/80 p-3 text-xs space-y-2">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-cyan-300">Market Impact Assessment</span>
+                <span className="font-semibold text-cyan-300">{t.card.assessment}</span>
                 <span className="font-mono-num text-slate-400">
-                  Magnitude: <strong className="text-white">{marketImpact.magnitude}</strong>
+                  {t.card.magnitude}: <strong className="text-white">{marketImpact.magnitude}</strong>
                 </span>
               </div>
-              <p className="text-slate-300 leading-relaxed">{marketImpact.summary}</p>
+              <p className="text-slate-300 leading-relaxed">{displayImpactSummary}</p>
               <div className="flex flex-wrap gap-2 text-[11px]">
                 {marketImpact.bullishSignals.map((sig) => (
                   <span key={sig} className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
@@ -194,7 +207,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({ item, featured = false }) =>
           >
             <img
               src={item.imageUrl}
-              alt={item.title}
+              alt={displayTitle}
               loading="lazy"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).parentElement!.style.display = 'none';

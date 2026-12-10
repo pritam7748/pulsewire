@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Cloud,
   CloudLightning,
@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import type { LocationSearchResult, WeatherReport } from '../../shared/types';
 import { searchLocationsApi, type UserLocation } from '../services/api';
+import { UI_TEXT, type AppLang } from '../utils/i18n';
+import { translateToBengali } from '../utils/translator';
 
 interface WeatherWidgetProps {
   weather: WeatherReport | null;
@@ -25,6 +27,7 @@ interface WeatherWidgetProps {
   onSelectLocation: (loc: UserLocation) => void;
   onDetectGps: () => void;
   detectingGps: boolean;
+  lang?: AppLang;
 }
 
 const PRESET_LOCATIONS: UserLocation[] = [
@@ -51,11 +54,42 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
   onSelectLocation,
   onDetectGps,
   detectingGps,
+  lang = 'en',
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LocationSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [bnMeta, setBnMeta] = useState<{
+    condition?: string;
+    aqiCat?: string;
+    advisories?: Array<{ title: string; detail: string }>;
+  }>({});
+
+  const t = UI_TEXT[lang].weather;
+
+  useEffect(() => {
+    if (lang !== 'bn' || !weather) return;
+    let cancelled = false;
+    (async () => {
+      const [condBn, aqiBn, advsBn] = await Promise.all([
+        translateToBengali(weather.current.condition),
+        translateToBengali(weather.airQuality.category),
+        Promise.all(
+          weather.advisories.slice(0, 2).map(async (a) => ({
+            title: await translateToBengali(a.title),
+            detail: await translateToBengali(a.detail),
+          }))
+        ),
+      ]);
+      if (!cancelled) {
+        setBnMeta({ condition: condBn, aqiCat: aqiBn, advisories: advsBn });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, weather]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -75,7 +109,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
         <div>
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
             <ShieldCheck size={13} />
-            <span>Official Local Weather</span>
+            <span>{t.officialTitle}</span>
           </div>
           <button
             onClick={() => setPickerOpen((v) => !v)}
@@ -84,7 +118,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
           >
             <MapPin size={14} className="text-rose-400 shrink-0" />
             <span className="truncate max-w-[210px]">
-              {weather?.location.displayLabel || 'Detecting your region...'}
+              {weather?.location.displayLabel || t.detecting}
             </span>
           </button>
         </div>
@@ -97,13 +131,13 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2 py-1 text-[11px] font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300 transition disabled:opacity-50 cursor-pointer"
           >
             <Navigation size={12} className={detectingGps ? 'animate-spin text-cyan-400' : 'text-cyan-400'} />
-            GPS
+            {t.gps}
           </button>
           <button
             onClick={() => setPickerOpen((v) => !v)}
             className="rounded-lg border border-slate-700/80 bg-slate-800/70 px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-cyan-500/50 hover:text-white transition cursor-pointer"
           >
-            {pickerOpen ? 'Close' : 'Change'}
+            {pickerOpen ? t.close : t.change}
           </button>
         </div>
       </div>
@@ -117,7 +151,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="City or state (e.g. West Bengal, Tokyo)..."
+                placeholder={t.searchPlaceholder}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-2 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
               />
             </div>
@@ -126,7 +160,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
               disabled={searching}
               className="rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition cursor-pointer"
             >
-              {searching ? '...' : 'Find'}
+              {searching ? '...' : t.find}
             </button>
             <button
               type="button"
@@ -159,14 +193,13 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                   className="w-full text-left rounded-lg px-2.5 py-1.5 text-xs text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-300 transition flex items-center justify-between cursor-pointer"
                 >
                   <span>{r.displayLabel}</span>
-                  <span className="text-[10px] text-slate-500">Select</span>
                 </button>
               ))}
             </div>
           )}
 
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Quick Regions</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">{t.quickRegions}</p>
             <div className="flex flex-wrap gap-1.5">
               {PRESET_LOCATIONS.map((loc) => (
                 <button
@@ -187,7 +220,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
 
       {loading && !weather ? (
         <div className="py-6 text-center text-xs text-slate-400 animate-pulse">
-          Syncing official meteorological feeds...
+          {t.syncing}
         </div>
       ) : weather ? (
         <>
@@ -202,10 +235,12 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                     {Math.round(weather.current.temperatureC)}°C
                   </span>
                   <span className="text-xs text-slate-400">
-                    Feels {Math.round(weather.current.feelsLikeC)}°
+                    {t.feels} {Math.round(weather.current.feelsLikeC)}°
                   </span>
                 </div>
-                <p className="text-xs font-medium text-cyan-200">{weather.current.condition}</p>
+                <p className="text-xs font-medium text-cyan-200">
+                  {lang === 'bn' && bnMeta.condition ? bnMeta.condition : weather.current.condition}
+                </p>
               </div>
             </div>
 
@@ -225,36 +260,36 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
             </div>
           </div>
 
-          {/* Air Quality & UV row */}
           <div className="mt-2 grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-slate-900/75 border border-slate-800 px-2.5 py-2">
-              <span className="text-[10px] uppercase tracking-wider text-slate-400">Air Quality (US AQI)</span>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400">{t.aqiLabel}</span>
               <div className="mt-0.5 flex items-center justify-between">
                 <span className="font-mono-num text-sm font-bold text-white">
                   {weather.airQuality.usAqi !== null ? Math.round(weather.airQuality.usAqi) : 'N/A'}
                 </span>
                 <span className="text-[11px] font-medium text-emerald-400 truncate max-w-[95px]">
-                  {weather.airQuality.category}
+                  {lang === 'bn' && bnMeta.aqiCat ? bnMeta.aqiCat : weather.airQuality.category}
                 </span>
               </div>
             </div>
             <div className="rounded-xl bg-slate-900/75 border border-slate-800 px-2.5 py-2">
-              <span className="text-[10px] uppercase tracking-wider text-slate-400">UV Index / Rain</span>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400">{t.uvRainLabel}</span>
               <div className="mt-0.5 flex items-center justify-between">
                 <span className="font-mono-num text-sm font-bold text-amber-300 flex items-center gap-1">
                   <Thermometer size={12} /> {weather.current.uvIndex.toFixed(1)}
                 </span>
                 <span className="text-[11px] text-sky-300 font-mono-num">
-                  {weather.daily[0]?.precipitationProb ?? 0}% rain
+                  {weather.daily[0]?.precipitationProb ?? 0}% {t.rainSuffix}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Advisories */}
           <div className="mt-2.5 space-y-1.5">
             {weather.advisories.slice(0, 2).map((adv, idx) => {
               const isWarn = adv.level === 'WARNING' || adv.level === 'WATCH';
+              const advTitle = lang === 'bn' && bnMeta.advisories?.[idx]?.title ? bnMeta.advisories[idx].title : adv.title;
+              const advDetail = lang === 'bn' && bnMeta.advisories?.[idx]?.detail ? bnMeta.advisories[idx].detail : adv.detail;
               return (
                 <div
                   key={idx}
@@ -266,19 +301,21 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                 >
                   <div className="flex items-center gap-1.5 font-semibold">
                     {isWarn ? <AlertTriangle size={13} className="text-amber-400 shrink-0" /> : <ShieldCheck size={13} className="text-emerald-400 shrink-0" />}
-                    <span>{adv.title}</span>
+                    <span>{advTitle}</span>
                   </div>
-                  <p className="mt-0.5 text-[11px] opacity-85 leading-relaxed">{adv.detail}</p>
+                  <p className="mt-0.5 text-[11px] opacity-85 leading-relaxed">{advDetail}</p>
                 </div>
               );
             })}
           </div>
 
-          {/* 5-Day Mini Forecast */}
           <div className="mt-3 pt-2.5 border-t border-slate-800/80">
             <div className="grid grid-cols-5 gap-1.5 text-center">
               {weather.daily.slice(0, 5).map((day, idx) => {
-                const label = idx === 0 ? 'Today' : new Date(day.date).toLocaleDateString('en-US', { weekday: 'short' });
+                const label =
+                  idx === 0
+                    ? t.today
+                    : new Date(day.date).toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-US', { weekday: 'short' });
                 return (
                   <div key={day.date} className="rounded-lg bg-slate-900/60 py-1.5 px-1 border border-slate-800/60">
                     <div className="text-[10px] font-medium text-slate-400">{label}</div>
@@ -292,7 +329,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
           </div>
 
           <p className="mt-2.5 text-[10px] text-slate-500 flex items-center justify-between">
-            <span>Sources: {weather.officialSources.join(' • ')}</span>
+            <span>{t.sources}: {weather.officialSources.join(' • ')}</span>
           </p>
         </>
       ) : null}

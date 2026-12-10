@@ -1,11 +1,14 @@
 import React from 'react';
+import { UI_TEXT, type AppLang } from '../utils/i18n';
 
 interface LogoProps {
   size?: number;
   showWordmark?: boolean;
+  lang?: AppLang;
 }
 
-export const Logo: React.FC<LogoProps> = ({ size = 38, showWordmark = true }) => {
+export const Logo: React.FC<LogoProps> = ({ size = 38, showWordmark = true, lang = 'en' }) => {
+  const t = UI_TEXT[lang];
   return (
     <div className="flex items-center gap-2.5 select-none">
       <svg
@@ -59,11 +62,11 @@ export const Logo: React.FC<LogoProps> = ({ size = 38, showWordmark = true }) =>
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-400 border border-rose-500/25">
               <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-              Live
+              {t.live}
             </span>
           </div>
           <span className="text-[11px] font-medium text-slate-400 tracking-wide mt-0.5">
-            Global News • Market Pulse • Weather
+            {t.tagline}
           </span>
         </div>
       )}
