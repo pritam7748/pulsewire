@@ -1,4 +1,4 @@
-name: PulseWire Web & Android APK Build
+name: PulseWire Web, GitHub Pages & Android APK Build
 
 on:
   push:
@@ -11,6 +11,10 @@ permissions:
   contents: read
   pages: write
   id-token: write
+
+concurrency:
+  group: pages-and-build
+  cancel-in-progress: false
 
 jobs:
   build-web:
@@ -45,6 +49,29 @@ jobs:
           path: dist/
           retention-days: 30
 
+      - name: Setup GitHub Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages Artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy-pages:
+    name: Deploy Website to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build-web
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
   build-android-apk:
     name: Build Android App (APK)
     needs: build-web
@@ -77,8 +104,12 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
-          cp public/icons/icon-512.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png || true
-          cp public/icons/icon-192.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png || true
+          for dir in android/app/src/main/res/mipmap-*; do
+            if [ -d "$dir" ]; then
+              cp public/icons/icon-512.png "$dir/ic_launcher.png" || true
+              cp public/icons/icon-512.png "$dir/ic_launcher_round.png" || true
+            fi
+          done
 
       - name: Build Android Debug APK
         working-directory: android

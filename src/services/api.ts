@@ -67,11 +67,14 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
 
   const feeds = [
     { name: 'BBC World', region: 'Global', category: 'breaking' as const, url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
-    { name: 'CNBC Markets', region: 'Markets', category: 'markets' as const, url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html' },
+    { name: 'NYT World', region: 'USA / Global', category: 'world' as const, url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml' },
+    { name: 'Al Jazeera', region: 'Global', category: 'world' as const, url: 'https://www.aljazeera.com/xml/rss/all.xml' },
+    { name: 'CNBC Markets', region: 'Wall Street', category: 'markets' as const, url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html' },
+    { name: 'Economic Times', region: 'India / NIFTY', category: 'markets' as const, url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms' },
     { name: 'ESPN', region: 'Sports', category: 'sports' as const, url: 'https://www.espn.com/espn/rss/news' },
     { name: 'Variety', region: 'Cinema', category: 'movies' as const, url: 'https://variety.com/feed/' },
     { name: 'TechCrunch', region: 'Tech', category: 'tech' as const, url: 'https://techcrunch.com/feed/' },
-    { name: `Local (${region})`, region, category: 'local' as const, url: `https://news.google.com/rss/search?q=${localQuery}&hl=en-IN&gl=IN&ceid=IN:en` },
+    { name: `Local (${region || city})`, region: region || city, category: 'local' as const, url: `https://news.google.com/rss/search?q=${localQuery}&hl=en-IN&gl=IN&ceid=IN:en` },
   ];
 
   const items: NewsItem[] = [];
@@ -160,16 +163,90 @@ export async function fetchWeatherReport(location?: Partial<UserLocation>): Prom
     // Fallback directly to official Open-Meteo API
   }
 
-  const lat = location?.latitude ?? 22.5726;
-  const lon = location?.longitude ?? 88.3639;
-  const wRes = await fetch(
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=5`
-  );
+  let lat = location?.latitude;
+  let lon = location?.longitude;
+  let name = location?.name || '';
+  let region = location?.region || '';
+  let country = location?.country || '';
+
+  if (typeof lat !== 'number' || typeof lon !== 'number') {
+    try {
+      const ipRes = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(5000) });
+      if (ipRes.ok) {
+        const ip = (await ipRes.json()) as {
+          success?: boolean;
+          latitude?: number;
+          longitude?: number;
+          city?: string;
+          region?: string;
+          country?: string;
+        };
+        if (ip.success && typeof ip.latitude === 'number' && typeof ip.longitude === 'number') {
+          lat = ip.latitude;
+          lon = ip.longitude;
+          name = ip.city || ip.region || 'Local Area';
+          region = ip.region || '';
+          country = ip.country || '';
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (typeof lat !== 'number' || typeof lon !== 'number') {
+    lat = 22.5726;
+    lon = 88.3639;
+    name = 'Kolkata';
+    region = 'West Bengal';
+    country = 'India';
+  } else if (!name) {
+    try {
+      const rev = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=en`,
+        { signal: AbortSignal.timeout(5000) }
+      );
+      if (rev.ok) {
+        const revJson = (await rev.json()) as {
+          address?: { city?: string; town?: string; village?: string; state?: string; country?: string };
+        };
+        name = revJson.address?.city || revJson.address?.town || revJson.address?.village || 'Current Location';
+        region = revJson.address?.state || '';
+        country = revJson.address?.country || '';
+      }
+    } catch {
+      name = 'Current Location';
+    }
+  }
+
+  const [wRes, aqiRes] = await Promise.all([
+    fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=5`
+    ),
+    fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5&timezone=auto`).catch(
+      () => null
+    ),
+  ]);
   const wData = await wRes.json();
   const cur = wData.current;
-  const name = location?.name || 'Kolkata';
-  const region = location?.region || 'West Bengal';
-  const country = location?.country || 'India';
+  let usAqi: number | null = null;
+  let pm25: number | null = null;
+  if (aqiRes && aqiRes.ok) {
+    const aqiJson = (await aqiRes.json()) as { current?: { us_aqi?: number; pm2_5?: number } };
+    usAqi = typeof aqiJson.current?.us_aqi === 'number' ? aqiJson.current.us_aqi : null;
+    pm25 = typeof aqiJson.current?.pm2_5 === 'number' ? aqiJson.current.pm2_5 : null;
+  }
+
+  const aqiCategory =
+    usAqi === null
+      ? 'Unavailable'
+      : usAqi <= 50
+        ? 'Good'
+        : usAqi <= 100
+          ? 'Moderate'
+          : usAqi <= 150
+            ? 'Unhealthy (Sensitive)'
+            : 'Unhealthy';
 
   return {
     location: {
@@ -179,9 +256,9 @@ export async function fetchWeatherReport(location?: Partial<UserLocation>): Prom
       latitude: lat,
       longitude: lon,
       timezone: wData.timezone,
-      displayLabel: [name, region, country].filter(Boolean).join(', '),
+      displayLabel: [name, region, country].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i).join(', '),
     },
-    officialSources: ['WMO / Open-Meteo Official Assimilation', 'IMD / ECMWF / NOAA'],
+    officialSources: ['WMO / Open-Meteo Official Assimilation', /india/i.test(country) ? 'IMD / ECMWF / NOAA' : 'ECMWF / NOAA / DWD'],
     current: {
       temperatureC: cur.temperature_2m,
       feelsLikeC: cur.apparent_temperature,
@@ -197,7 +274,7 @@ export async function fetchWeatherReport(location?: Partial<UserLocation>): Prom
       isDay: cur.is_day === 1,
       observedAt: cur.time,
     },
-    airQuality: { usAqi: null, pm25: null, category: 'Unavailable' },
+    airQuality: { usAqi, pm25, category: aqiCategory },
     daily: (wData.daily.time ?? []).map((date: string, i: number) => ({
       date,
       tempMaxC: wData.daily.temperature_2m_max[i],
