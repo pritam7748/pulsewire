@@ -1,8 +1,14 @@
-import React from 'react';
-import { Bell, BellRing, CheckCircle2, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BatteryCharging, Bell, BellRing, CheckCircle2, ShieldCheck, Sparkles, Timer, X } from 'lucide-react';
 import type { StormThreatLevel, WeatherNewsItem } from '../../shared/types';
 import { UI_TEXT, type AppLang } from '../utils/i18n';
-import { sendNativeOrWebNotification } from '../utils/nativeBridge';
+import {
+  getBackgroundMonitorStatus,
+  isCapacitorNative,
+  requestIgnoreBatteryOptimization,
+  scheduleTestBackgroundClosedAlert,
+  sendNativeOrWebNotification,
+} from '../utils/nativeBridge';
 
 export interface AlertLogItem {
   id: string;
@@ -24,8 +30,9 @@ interface NotificationCenterProps {
     cycloneAndLowPressure: boolean;
     stormsAndRain: boolean;
     localPressureAlerts: boolean;
+    guardService: boolean;
   };
-  onTogglePref: (key: 'cycloneAndLowPressure' | 'stormsAndRain' | 'localPressureAlerts') => void;
+  onTogglePref: (key: 'cycloneAndLowPressure' | 'stormsAndRain' | 'localPressureAlerts' | 'guardService') => void;
   onClearAlerts: () => void;
   onOpenAlertItem?: (item: WeatherNewsItem) => void;
   lang?: AppLang;
@@ -44,8 +51,30 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onOpenAlertItem,
   lang = 'en',
 }) => {
+  const [batteryOk, setBatteryOk] = useState(true);
+  const [closedTestMsg, setClosedTestMsg] = useState(false);
+
+  const isNative = isCapacitorNative();
+
+  useEffect(() => {
+    if (!open || !isNative) return;
+    getBackgroundMonitorStatus().then((st) => {
+      if (st) setBatteryOk(st.ignoringBatteryOptimizations);
+    });
+  }, [open, isNative]);
+
   if (!open) return null;
   const t = UI_TEXT[lang].notifications;
+
+  const handleClosedAppTest = async () => {
+    const ok = await scheduleTestBackgroundClosedAlert(6);
+    if (ok) {
+      setClosedTestMsg(true);
+      setTimeout(() => setClosedTestMsg(false), 8000);
+    } else {
+      onSendTestAlert();
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
@@ -96,8 +125,57 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               >
                 <Sparkles size={13} /> {t.test}
               </button>
+              {isNative && (
+                <button
+                  onClick={handleClosedAppTest}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 transition cursor-pointer"
+                >
+                  <Timer size={13} /> {t.testClosed}
+                </button>
+              )}
             </div>
+            {closedTestMsg && (
+              <p className="rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300">
+                {t.testClosedScheduled}
+              </p>
+            )}
           </div>
+
+          {isNative && (
+            <div className="rounded-xl border border-sky-500/25 bg-sky-950/25 p-3.5 space-y-2.5">
+              <label className="flex items-start justify-between gap-2 cursor-pointer">
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <ShieldCheck size={14} className="text-sky-400" />
+                    <span>{t.bgGuardTitle}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{t.bgGuardDesc}</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.guardService}
+                  onChange={() => onTogglePref('guardService')}
+                  className="h-4 w-4 mt-0.5 accent-sky-400 rounded cursor-pointer shrink-0"
+                />
+              </label>
+
+              {!batteryOk ? (
+                <button
+                  onClick={async () => {
+                    const ok = await requestIgnoreBatteryOptimization();
+                    setBatteryOk(ok);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                >
+                  <BatteryCharging size={14} /> {t.batteryBtn}
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium">
+                  <BatteryCharging size={13} /> {t.batteryOk}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t.notifyFor}</p>

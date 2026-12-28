@@ -46,6 +46,7 @@ import {
   getPhoneLocation,
   isCapacitorNative,
   requestAppNotificationPermission,
+  syncBackgroundWeatherConfig,
 } from './utils/nativeBridge';
 
 const CATEGORY_ICONS: Record<WeatherCategory, React.ReactNode> = {
@@ -115,6 +116,7 @@ export function App() {
     cycloneAndLowPressure: true,
     stormsAndRain: true,
     localPressureAlerts: true,
+    guardService: true,
   });
 
   const knownIds = useRef<Set<string>>(new Set());
@@ -124,6 +126,29 @@ export function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     document.documentElement.classList.toggle('light', !darkMode);
   }, [darkMode]);
+
+  // Sync location, language & background monitoring preferences to native Android scheduler
+  useEffect(() => {
+    const loc = location ?? (weather ? {
+      latitude: weather.location.latitude,
+      longitude: weather.location.longitude,
+      name: weather.location.name,
+      region: weather.location.region,
+      country: weather.location.country,
+      displayLabel: weather.location.displayLabel,
+    } : undefined);
+    if (!loc) return;
+    void syncBackgroundWeatherConfig({
+      lat: loc.latitude,
+      lon: loc.longitude,
+      city: loc.name,
+      region: loc.region,
+      country: loc.country,
+      lang,
+      enabled: prefs.cycloneAndLowPressure || prefs.stormsAndRain || prefs.localPressureAlerts,
+      guardService: prefs.guardService,
+    });
+  }, [location, weather, lang, prefs]);
 
   const toggleLanguage = () => {
     setLang((prev) => {

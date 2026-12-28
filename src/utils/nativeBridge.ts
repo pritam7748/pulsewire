@@ -1,11 +1,83 @@
+import { registerPlugin } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import type { WeatherNewsItem } from '../../shared/types';
+
+interface WeatherBackgroundPlugin {
+  syncConfig(options: {
+    lat: number;
+    lon: number;
+    city: string;
+    region: string;
+    country: string;
+    lang: string;
+    enabled: boolean;
+    guardService: boolean;
+  }): Promise<{ ok: boolean }>;
+  scheduleTestBackgroundAlert(options?: { delaySeconds?: number }): Promise<{ scheduled: boolean; delaySeconds: number }>;
+  requestIgnoreBatteryOptimization(): Promise<{ ignoringBatteryOptimizations: boolean }>;
+  getStatus(): Promise<{
+    enabled: boolean;
+    guardService: boolean;
+    ignoringBatteryOptimizations: boolean;
+    lastCheckMs: number;
+    lastResult: string;
+  }>;
+}
+
+const WeatherBackground = registerPlugin<WeatherBackgroundPlugin>('WeatherBackground');
 
 export function isCapacitorNative(): boolean {
   if (typeof window === 'undefined') return false;
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   return Boolean(cap?.isNativePlatform?.());
+}
+
+export async function syncBackgroundWeatherConfig(opts: {
+  lat: number;
+  lon: number;
+  city: string;
+  region: string;
+  country: string;
+  lang: string;
+  enabled: boolean;
+  guardService: boolean;
+}) {
+  if (!isCapacitorNative()) return;
+  try {
+    await WeatherBackground.syncConfig(opts);
+  } catch {
+    // ignore if plugin unavailable
+  }
+}
+
+export async function scheduleTestBackgroundClosedAlert(delaySeconds = 6): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    await WeatherBackground.scheduleTestBackgroundAlert({ delaySeconds });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function requestIgnoreBatteryOptimization(): Promise<boolean> {
+  if (!isCapacitorNative()) return true;
+  try {
+    const res = await WeatherBackground.requestIgnoreBatteryOptimization();
+    return res.ignoringBatteryOptimizations;
+  } catch {
+    return false;
+  }
+}
+
+export async function getBackgroundMonitorStatus() {
+  if (!isCapacitorNative()) return null;
+  try {
+    return await WeatherBackground.getStatus();
+  } catch {
+    return null;
+  }
 }
 
 export async function getPhoneLocation(): Promise<{ latitude: number; longitude: number } | null> {
@@ -81,7 +153,7 @@ export async function sendNativeOrWebNotification(
     item.weatherAnalysis.threatLevel !== 'CALM'
       ? ` [${item.weatherAnalysis.threatLevel.replace('_', ' ')}]`
       : '';
-  const title = `PulseWire Weather • ${item.source}${threatTag}`;
+  const title = `PulseWeather • ${item.source}${threatTag}`;
   const body = item.title;
 
   if (isCapacitorNative()) {
