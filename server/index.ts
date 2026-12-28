@@ -2,14 +2,14 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
-import { fetchAggregatedNews } from './newsSources.js';
+import { fetchWeatherNewsFeed } from './weatherNewsSources.js';
 import {
   detectLocationByIp,
   fetchOfficialWeather,
   searchLocations,
 } from './weatherService.js';
-import { analyzeMarketImpact } from './marketAnalyzer.js';
-import type { NewsItem } from '../shared/types.js';
+import { analyzeStormAndWeather } from './stormAnalyzer.js';
+import type { WeatherNewsItem } from '../shared/types.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -55,9 +55,9 @@ app.post('/api/translate', async (req, res) => {
   res.json({ translatedText: clean });
 });
 
-function broadcastNewsAlert(item: NewsItem) {
+function broadcastNewsAlert(item: WeatherNewsItem) {
   const payload = JSON.stringify({
-    type: 'NEWS_ALERT',
+    type: 'WEATHER_ALERT',
     item,
     timestamp: new Date().toISOString(),
   });
@@ -67,7 +67,7 @@ function broadcastNewsAlert(item: NewsItem) {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'PulseWire API', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'PulseWire Weather API', timestamp: new Date().toISOString() });
 });
 
 app.get('/api/news', async (req, res) => {
@@ -77,9 +77,8 @@ app.get('/api/news', async (req, res) => {
     const country = typeof req.query.country === 'string' ? req.query.country : undefined;
     const refresh = req.query.refresh === 'true';
 
-    const data = await fetchAggregatedNews({ city, region, country, forceRefresh: refresh });
+    const data = await fetchWeatherNewsFeed({ city, region, country, forceRefresh: refresh });
 
-    // Seed seen IDs on fetch so only genuinely new items trigger push alerts later
     if (seenBreakingIds.size === 0) {
       for (const item of data.items.slice(0, 40)) {
         seenBreakingIds.add(item.id);
@@ -88,8 +87,8 @@ app.get('/api/news', async (req, res) => {
 
     res.json(data);
   } catch (err) {
-    console.error('Error fetching news:', err);
-    res.status(500).json({ error: 'Failed to aggregate news feeds' });
+    console.error('Error fetching weather news:', err);
+    res.status(500).json({ error: 'Failed to aggregate weather & storm bulletins' });
   }
 });
 
@@ -179,13 +178,13 @@ app.get('/api/article', async (req, res) => {
   }
 });
 
-app.post('/api/analyze-impact', (req, res) => {
+app.post('/api/analyze-storm', (req, res) => {
   const { title, summary } = req.body as { title?: string; summary?: string };
   if (!title || typeof title !== 'string') {
-    res.status(400).json({ error: 'Headline title is required' });
+    res.status(400).json({ error: 'Bulletin title is required' });
     return;
   }
-  const analysis = analyzeMarketImpact(title, summary ?? '', 'markets');
+  const analysis = analyzeStormAndWeather(title, summary ?? '', 'imd_bulletin');
   res.json(analysis);
 });
 
@@ -248,16 +247,16 @@ app.get('/api/events', (req, res) => {
   });
 });
 
-// Background watcher checking for new breaking / high-impact news every 90 seconds
+// Background watcher checking for new storm / low-pressure / weather alerts every 90 seconds
 setInterval(async () => {
   if (sseClients.size === 0) return;
   try {
-    const feed = await fetchAggregatedNews({ forceRefresh: true });
+    const feed = await fetchWeatherNewsFeed({ forceRefresh: true });
     for (const item of feed.items) {
-      if (!seenBreakingIds.has(item.id) && (item.isBreaking || item.marketImpact.magnitude === 'HIGH')) {
+      if (!seenBreakingIds.has(item.id) && (item.isUrgent || item.weatherAnalysis.threatLevel !== 'CALM')) {
         seenBreakingIds.add(item.id);
         broadcastNewsAlert(item);
-        break; // Emit top new alert per cycle to avoid flooding
+        break;
       }
     }
   } catch (err) {

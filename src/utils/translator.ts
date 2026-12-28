@@ -1,9 +1,10 @@
-const CACHE_KEY = 'pulsewire_bn_translations_v1';
+import type { WeatherNewsItem } from '../../shared/types';
+
+const CACHE_KEY = 'pulsewire_weather_bn_v1';
 
 const memCache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
 
-// Load persisted translations on startup
 try {
   const raw = localStorage.getItem(CACHE_KEY);
   if (raw) {
@@ -13,7 +14,7 @@ try {
     }
   }
 } catch {
-  // ignore storage errors
+  // ignore
 }
 
 function persistCache() {
@@ -21,18 +22,13 @@ function persistCache() {
     const entries = Array.from(memCache.entries()).slice(-400);
     localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
-    // ignore storage quota
+    // ignore
   }
-}
-
-export function getCachedBengali(text: string): string | undefined {
-  return memCache.get(text);
 }
 
 export async function translateToBengali(text: string): Promise<string> {
   const clean = text.trim();
   if (!clean) return text;
-  // Already contains Bengali Unicode characters
   if (/[\u0980-\u09FF]/.test(clean)) return clean;
 
   const cached = memCache.get(clean);
@@ -44,7 +40,6 @@ export async function translateToBengali(text: string): Promise<string> {
   const task = (async () => {
     const clipped = clean.slice(0, 480);
 
-    // 1. Try local/hosted backend endpoint first if available
     try {
       const res = await fetch('/api/translate', {
         method: 'POST',
@@ -61,16 +56,14 @@ export async function translateToBengali(text: string): Promise<string> {
         }
       }
     } catch {
-      // Fallback to direct MyMemory CORS API for GitHub Pages / Android APK
+      // Fallback
     }
 
-    // 2. Direct MyMemory Translation API (CORS enabled)
     try {
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clipped)}&langpair=en|bn`;
       const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         const json = (await res.json()) as {
-          responseStatus?: number;
           responseData?: { translatedText?: string };
         };
         const translated = json.responseData?.translatedText?.trim();
@@ -81,7 +74,7 @@ export async function translateToBengali(text: string): Promise<string> {
         }
       }
     } catch {
-      // keep original text on network error
+      // ignore
     }
 
     return clean;
@@ -98,16 +91,15 @@ export async function translateToBengali(text: string): Promise<string> {
 export interface TranslatedNewsFields {
   title: string;
   summary: string;
-  impactSummary?: string;
+  analysisSummary?: string;
 }
 
-export async function translateNewsListProgressive(
-  items: Array<{ id: string; title: string; summary: string; marketImpact: { hasMarketImpact: boolean; summary: string } }>,
+export async function translateWeatherNewsProgressive(
+  items: WeatherNewsItem[],
   onBatch: (updates: Record<string, TranslatedNewsFields>) => void,
   shouldCancel: () => boolean
 ) {
   const BATCH_SIZE = 4;
-  // Translate top 30 stories progressively so initial screen updates immediately
   const targets = items.slice(0, 30);
 
   for (let i = 0; i < targets.length; i += BATCH_SIZE) {
@@ -117,15 +109,15 @@ export async function translateNewsListProgressive(
 
     await Promise.all(
       chunk.map(async (item) => {
-        const [titleBn, summaryBn, impactBn] = await Promise.all([
+        const [titleBn, summaryBn, analysisBn] = await Promise.all([
           translateToBengali(item.title),
           translateToBengali(item.summary),
-          item.marketImpact.hasMarketImpact ? translateToBengali(item.marketImpact.summary) : Promise.resolve(undefined),
+          translateToBengali(item.weatherAnalysis.summary),
         ]);
         updates[item.id] = {
           title: titleBn,
           summary: summaryBn,
-          impactSummary: impactBn,
+          analysisSummary: analysisBn,
         };
       })
     );

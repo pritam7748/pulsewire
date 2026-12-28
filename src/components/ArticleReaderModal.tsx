@@ -1,23 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity,
-  ArrowDownRight,
+  AlertTriangle,
   ArrowLeft,
-  ArrowUpRight,
   BookOpen,
   Clock,
+  CloudLightning,
   ExternalLink,
+  Gauge,
   Languages,
   MapPin,
+  ShieldCheck,
   X,
 } from 'lucide-react';
-import type { ArticleContentResponse, NewsItem } from '../../shared/types';
+import type { ArticleContentResponse, WeatherNewsItem } from '../../shared/types';
 import { fetchArticleContent } from '../services/api';
 import { UI_TEXT, type AppLang } from '../utils/i18n';
 import { translateToBengali, type TranslatedNewsFields } from '../utils/translator';
 
 interface ArticleReaderModalProps {
-  item: NewsItem | null;
+  item: WeatherNewsItem | null;
   onClose: () => void;
   lang: AppLang;
   translated?: TranslatedNewsFields;
@@ -34,7 +35,7 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
   const [article, setArticle] = useState<ArticleContentResponse | null>(null);
   const [bnParagraphs, setBnParagraphs] = useState<string[] | null>(null);
   const [bnTitle, setBnTitle] = useState<string | null>(null);
-  const [bnImpact, setBnImpact] = useState<string | null>(null);
+  const [bnAnalysis, setBnAnalysis] = useState<string | null>(null);
 
   useEffect(() => {
     setReaderLang(lang);
@@ -47,7 +48,7 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
     setArticle(null);
     setBnParagraphs(null);
     setBnTitle(translated?.title ?? null);
-    setBnImpact(translated?.impactSummary ?? null);
+    setBnAnalysis(translated?.analysisSummary ?? null);
 
     fetchArticleContent(item)
       .then((res) => {
@@ -71,9 +72,9 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
         const tBn = await translateToBengali(item.title);
         if (!cancelled) setBnTitle(tBn);
       }
-      if (!bnImpact && item.marketImpact.hasMarketImpact) {
-        const impBn = await translateToBengali(item.marketImpact.summary);
-        if (!cancelled) setBnImpact(impBn);
+      if (!bnAnalysis) {
+        const impBn = await translateToBengali(item.weatherAnalysis.summary);
+        if (!cancelled) setBnAnalysis(impBn);
       }
       if (!bnParagraphs && article.paragraphs.length > 0) {
         const translatedParas: string[] = [];
@@ -88,29 +89,29 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [item, article, readerLang, bnTitle, bnImpact, bnParagraphs]);
+  }, [item, article, readerLang, bnTitle, bnAnalysis, bnParagraphs]);
 
   if (!item) return null;
 
   const t = UI_TEXT[readerLang];
   const displayTitle = readerLang === 'bn' && bnTitle ? bnTitle : item.title;
-  const displayImpact =
-    readerLang === 'bn' && bnImpact ? bnImpact : item.marketImpact.summary;
+  const displayAnalysis =
+    readerLang === 'bn' && bnAnalysis ? bnAnalysis : item.weatherAnalysis.summary;
   const paragraphs =
     readerLang === 'bn' && bnParagraphs && bnParagraphs.length > 0
       ? bnParagraphs
       : article?.paragraphs ?? [item.summary];
 
   const heroImage = item.imageUrl || article?.imageUrl;
+  const level = item.weatherAnalysis.threatLevel;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4">
-      <div className="relative flex h-full w-full max-w-3xl flex-col overflow-hidden bg-[#0B1221] text-slate-100 shadow-2xl sm:h-[90vh] sm:rounded-2xl sm:border sm:border-slate-800">
-        {/* Top Reader Toolbar */}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-[#0F172A]/95 px-4 py-3">
+      <div className="relative flex h-full w-full max-w-3xl flex-col overflow-hidden bg-[#071324] text-slate-100 shadow-2xl sm:h-[90vh] sm:rounded-2xl sm:border sm:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-800 bg-[#0B172A]/95 px-4 py-3">
           <button
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300 transition cursor-pointer"
           >
             <ArrowLeft size={14} />
             {t.reader.backToFeed}
@@ -122,7 +123,7 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
                 readerLang === 'bn'
                   ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                  : 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
+                  : 'border-sky-500/50 bg-sky-500/15 text-sky-200'
               }`}
             >
               <Languages size={13} />
@@ -138,10 +139,9 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
           </div>
         </div>
 
-        {/* Scrollable Article Body */}
         <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span className="rounded-md bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 font-semibold text-cyan-300">
+            <span className="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 font-semibold text-sky-300">
               {item.source}
             </span>
             <span className="inline-flex items-center gap-1">
@@ -176,54 +176,39 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
             </div>
           )}
 
-          {/* Market Impact Box inside Reader */}
-          {item.marketImpact.hasMarketImpact && (
-            <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-4 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
-                  {t.card.assessment}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-bold ${
-                    item.marketImpact.direction === 'UP'
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                      : item.marketImpact.direction === 'DOWN'
-                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                        : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                  }`}
-                >
-                  {item.marketImpact.direction === 'UP' ? (
-                    <ArrowUpRight size={14} />
-                  ) : item.marketImpact.direction === 'DOWN' ? (
-                    <ArrowDownRight size={14} />
-                  ) : (
-                    <Activity size={13} />
-                  )}
-                  {item.marketImpact.direction === 'UP'
-                    ? t.card.stockUp
-                    : item.marketImpact.direction === 'DOWN'
-                      ? t.card.stockDown
-                      : t.card.volatile}{' '}
-                  • {item.marketImpact.confidence}%
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">{displayImpact}</p>
-              {item.marketImpact.affectedAssets.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {item.marketImpact.affectedAssets.map((a) => (
-                    <span key={a} className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-cyan-300">
-                      {a}
-                    </span>
-                  ))}
-                </div>
-              )}
+          <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                {t.card.assessment}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-200">
+                {level === 'CYCLONE' ? (
+                  <AlertTriangle size={13} className="text-rose-400" />
+                ) : level === 'LOW_PRESSURE' ? (
+                  <Gauge size={13} className="text-amber-400" />
+                ) : level === 'SEVERE_STORM' || level === 'DEPRESSION' ? (
+                  <CloudLightning size={13} className="text-sky-400" />
+                ) : (
+                  <ShieldCheck size={13} className="text-emerald-400" />
+                )}
+                {t.stormPanel.levels[level]}
+              </span>
             </div>
-          )}
+            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">{displayAnalysis}</p>
+            {item.weatherAnalysis.affectedRegions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {item.weatherAnalysis.affectedRegions.map((r) => (
+                  <span key={r} className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-sky-300">
+                    {r}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
 
-          {/* Article Paragraphs */}
           {loading ? (
             <div className="space-y-3 py-4">
-              <p className="text-xs text-cyan-400 animate-pulse">{t.reader.loadingArticle}</p>
+              <p className="text-xs text-sky-400 animate-pulse">{t.reader.loadingArticle}</p>
               <div className="h-4 w-full rounded bg-slate-800 animate-pulse" />
               <div className="h-4 w-5/6 rounded bg-slate-800 animate-pulse" />
               <div className="h-4 w-4/5 rounded bg-slate-800 animate-pulse" />
@@ -236,14 +221,13 @@ export const ArticleReaderModal: React.FC<ArticleReaderModalProps> = ({
             </div>
           )}
 
-          {/* Bottom Publisher Link (optional) */}
           <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
             <span>{item.source}</span>
             <a
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-cyan-300 hover:border-cyan-500/50 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-sky-300 hover:border-sky-500/50 transition"
             >
               {t.reader.visitSource} <ExternalLink size={12} />
             </a>

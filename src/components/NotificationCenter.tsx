@@ -1,6 +1,6 @@
 import React from 'react';
-import { Bell, BellRing, CheckCircle2, ExternalLink, Sparkles, X } from 'lucide-react';
-import type { NewsItem } from '../../shared/types';
+import { Bell, BellRing, CheckCircle2, Sparkles, X } from 'lucide-react';
+import type { StormThreatLevel, WeatherNewsItem } from '../../shared/types';
 import { UI_TEXT, type AppLang } from '../utils/i18n';
 import { sendNativeOrWebNotification } from '../utils/nativeBridge';
 
@@ -8,8 +8,8 @@ export interface AlertLogItem {
   id: string;
   title: string;
   source: string;
-  direction?: string;
-  url?: string;
+  threatLevel?: StormThreatLevel;
+  item?: WeatherNewsItem;
   receivedAt: string;
 }
 
@@ -21,12 +21,13 @@ interface NotificationCenterProps {
   onSendTestAlert: () => void;
   alerts: AlertLogItem[];
   prefs: {
-    breaking: boolean;
-    marketMovers: boolean;
-    weatherWarnings: boolean;
+    cycloneAndLowPressure: boolean;
+    stormsAndRain: boolean;
+    localPressureAlerts: boolean;
   };
-  onTogglePref: (key: 'breaking' | 'marketMovers' | 'weatherWarnings') => void;
+  onTogglePref: (key: 'cycloneAndLowPressure' | 'stormsAndRain' | 'localPressureAlerts') => void;
   onClearAlerts: () => void;
+  onOpenAlertItem?: (item: WeatherNewsItem) => void;
   lang?: AppLang;
 }
 
@@ -40,6 +41,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   prefs,
   onTogglePref,
   onClearAlerts,
+  onOpenAlertItem,
   lang = 'en',
 }) => {
   if (!open) return null;
@@ -47,10 +49,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-[#0B1221] border-l border-slate-800 h-full flex flex-col shadow-2xl">
+      <div className="w-full max-w-md bg-[#071324] border-l border-slate-800 h-full flex flex-col shadow-2xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
           <div className="flex items-center gap-2">
-            <BellRing size={18} className="text-cyan-400" />
+            <BellRing size={18} className="text-sky-400" />
             <h2 className="font-display text-base font-bold text-white">{t.title}</h2>
           </div>
           <button
@@ -83,14 +85,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               {permission !== 'granted' && permission !== 'unsupported' && (
                 <button
                   onClick={onRequestPermission}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 transition cursor-pointer"
                 >
                   <Bell size={13} /> {t.enable}
                 </button>
               )}
               <button
                 onClick={onSendTestAlert}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/60 hover:text-cyan-300 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500/60 hover:text-sky-300 transition cursor-pointer"
               >
                 <Sparkles size={13} /> {t.test}
               </button>
@@ -100,17 +102,17 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t.notifyFor}</p>
             {[
-              { key: 'breaking' as const, label: t.prefBreaking },
-              { key: 'marketMovers' as const, label: t.prefMarket },
-              { key: 'weatherWarnings' as const, label: t.prefWeather },
+              { key: 'cycloneAndLowPressure' as const, label: t.prefCyclone },
+              { key: 'stormsAndRain' as const, label: t.prefStorm },
+              { key: 'localPressureAlerts' as const, label: t.prefLocal },
             ].map((opt) => (
               <label key={opt.key} className="flex items-center justify-between py-1 cursor-pointer">
-                <span className="text-xs text-slate-200">{opt.label}</span>
+                <span className="text-xs text-slate-200 pr-2">{opt.label}</span>
                 <input
                   type="checkbox"
                   checked={prefs[opt.key]}
                   onChange={() => onTogglePref(opt.key)}
-                  className="h-4 w-4 accent-cyan-400 rounded cursor-pointer"
+                  className="h-4 w-4 accent-sky-400 rounded cursor-pointer"
                 />
               </label>
             ))}
@@ -138,35 +140,28 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 {alerts.map((a) => (
                   <div key={a.id} className="rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-xs space-y-1">
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span className="font-semibold text-cyan-400">{a.source}</span>
+                      <span className="font-semibold text-sky-400">{a.source}</span>
                       <span>{new Date(a.receivedAt).toLocaleTimeString()}</span>
                     </div>
                     <p className="font-medium text-white leading-snug">{a.title}</p>
                     <div className="flex items-center justify-between pt-0.5">
-                      {a.direction && a.direction !== 'NEUTRAL' ? (
-                        <span
-                          className={`text-[10px] font-bold ${
-                            a.direction === 'UP'
-                              ? 'text-emerald-400'
-                              : a.direction === 'DOWN'
-                                ? 'text-rose-400'
-                                : 'text-amber-400'
-                          }`}
-                        >
-                          {UI_TEXT[lang].marketImpactSignal}: {a.direction}
+                      {a.threatLevel && a.threatLevel !== 'CALM' ? (
+                        <span className="text-[10px] font-bold text-amber-400">
+                          {UI_TEXT[lang].threatSignal}: {UI_TEXT[lang].stormPanel.levels[a.threatLevel]}
                         </span>
                       ) : (
                         <span />
                       )}
-                      {a.url && (
-                        <a
-                          href={a.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline"
+                      {a.item && onOpenAlertItem && (
+                        <button
+                          onClick={() => {
+                            onOpenAlertItem(a.item!);
+                            onClose();
+                          }}
+                          className="text-[11px] font-semibold text-sky-300 hover:underline cursor-pointer"
                         >
-                          {t.open} <ExternalLink size={10} />
-                        </a>
+                          {t.open}
+                        </button>
                       )}
                     </div>
                   </div>
@@ -180,6 +175,6 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   );
 };
 
-export function triggerSystemNotification(item: Pick<NewsItem, 'title' | 'source' | 'url' | 'marketImpact'>) {
+export function triggerSystemNotification(item: Pick<WeatherNewsItem, 'title' | 'source' | 'url' | 'weatherAnalysis'>) {
   void sendNativeOrWebNotification(item);
 }

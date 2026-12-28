@@ -1,12 +1,17 @@
 import type {
   ArticleContentResponse,
   LocationSearchResult,
-  MarketImpact,
-  NewsFeedResponse,
-  NewsItem,
+  StormMonitorStatus,
+  StormThreatLevel,
+  WeatherAlertAnalysis,
+  WeatherCategory,
+  WeatherForecastDay,
+  WeatherHourlyPoint,
+  WeatherNewsFeedResponse,
+  WeatherNewsItem,
   WeatherReport,
 } from '../../shared/types';
-import { analyzeMarketImpactClient } from '../utils/marketAnalyzerClient';
+import { analyzeStormClient, isWeatherRelevantClient } from '../utils/stormAnalyzerClient';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 
@@ -16,15 +21,20 @@ const WMO_CODES: Record<number, string> = {
   2: 'Partly Cloudy',
   3: 'Overcast',
   45: 'Fog',
+  48: 'Rime Fog',
   51: 'Light Drizzle',
   53: 'Moderate Drizzle',
+  55: 'Dense Drizzle',
   61: 'Slight Rain',
   63: 'Moderate Rain',
   65: 'Heavy Rain',
   71: 'Slight Snow',
   80: 'Rain Showers',
+  81: 'Moderate Showers',
+  82: 'Violent Showers',
   95: 'Thunderstorm',
   96: 'Thunderstorm & Hail',
+  99: 'Severe Thunderstorm',
 };
 
 export interface UserLocation {
@@ -36,10 +46,10 @@ export interface UserLocation {
   displayLabel: string;
 }
 
-export async function fetchNewsFeed(
+export async function fetchWeatherNewsFeed(
   location?: Partial<UserLocation>,
   forceRefresh = false
-): Promise<NewsFeedResponse> {
+): Promise<WeatherNewsFeedResponse> {
   const params = new URLSearchParams();
   if (location?.name) params.set('city', location.name);
   if (location?.region) params.set('region', location.region);
@@ -51,44 +61,61 @@ export async function fetchNewsFeed(
       signal: AbortSignal.timeout(15000),
     });
     if (res.ok) {
-      return (await res.json()) as NewsFeedResponse;
+      return (await res.json()) as WeatherNewsFeedResponse;
     }
   } catch {
-    // Fallback for static APK / GitHub Pages
+    // Fallback for static GitHub Pages / Capacitor Android APK
   }
 
-  return fetchStandaloneNewsFallback(location);
+  return fetchStandaloneWeatherNewsFallback(location);
 }
 
-async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Promise<NewsFeedResponse> {
+async function fetchStandaloneWeatherNewsFallback(location?: Partial<UserLocation>): Promise<WeatherNewsFeedResponse> {
   const city = location?.name || 'Kolkata';
   const region = location?.region || 'West Bengal';
   const country = location?.country || 'India';
-  const localQuery = encodeURIComponent(`${city} ${region} news`);
+  const isIndia = /india/i.test(country) || /west bengal|kolkata|delhi|mumbai|odisha/i.test(`${city} ${region}`);
+  const isBengal = /west bengal|kolkata|howrah|siliguri|durgapur|asansol|digha/i.test(`${city} ${region}`);
+  const localQuery = encodeURIComponent(`(${city} OR ${region}) weather OR rain OR storm OR cyclone`);
 
-  const isWestBengal = /west bengal|kolkata|howrah|siliguri|durgapur|asansol/i.test(`${city} ${region}`);
-
-  const feeds = [
-    { name: 'BBC World', region: 'Global', category: 'breaking' as const, url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
-    { name: 'NYT World', region: 'USA / Global', category: 'world' as const, url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml' },
-    { name: 'Al Jazeera', region: 'Global', category: 'world' as const, url: 'https://www.aljazeera.com/xml/rss/all.xml' },
-    { name: 'CNBC Markets', region: 'Wall Street', category: 'markets' as const, url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html' },
-    { name: 'Economic Times', region: 'India / NIFTY', category: 'markets' as const, url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms' },
-    { name: 'ESPN', region: 'Sports', category: 'sports' as const, url: 'https://www.espn.com/espn/rss/news' },
-    { name: 'Variety', region: 'Cinema', category: 'movies' as const, url: 'https://variety.com/feed/' },
-    { name: 'TechCrunch', region: 'Tech', category: 'tech' as const, url: 'https://techcrunch.com/feed/' },
-    { name: `Local (${region || city})`, region: region || city, category: 'local' as const, url: `https://news.google.com/rss/search?q=${localQuery}&hl=en-IN&gl=IN&ceid=IN:en` },
-    ...(isWestBengal
-      ? [
-          { name: 'Anandabazar Patrika', region: 'West Bengal', category: 'local' as const, url: 'https://news.google.com/rss/search?q=anandabazar&hl=bn&gl=IN&ceid=IN:bn' },
-          { name: 'R Bangla (Republic)', region: 'West Bengal', category: 'local' as const, url: 'https://news.google.com/rss/search?q=republic+bangla&hl=bn&gl=IN&ceid=IN:bn' },
-          { name: 'ABP Ananda', region: 'West Bengal', category: 'local' as const, url: 'https://news.google.com/rss/search?q=abp+ananda&hl=bn&gl=IN&ceid=IN:bn' },
-          { name: 'Sangbad Pratidin', region: 'West Bengal', category: 'local' as const, url: 'https://www.sangbadpratidin.in/feed/' },
-        ]
-      : []),
+  const feeds: Array<{ name: string; region: string; category: Exclude<WeatherCategory, 'all'>; url: string; strict?: boolean }> = [
+    { name: `Local Weather (${region || city})`, region: region || city, category: 'local_weather', url: `https://news.google.com/rss/search?q=${localQuery}&hl=en-IN&gl=IN&ceid=IN:en`, strict: true },
+    { name: 'GDACS Cyclone & Storm Alerts', region: 'UN / Global', category: 'cyclone', url: 'https://www.gdacs.org/xml/rss.xml', strict: false },
+    { name: 'NOAA Hurricane Center', region: 'NOAA Official', category: 'cyclone', url: 'https://www.nhc.noaa.gov/index-at.xml', strict: false },
+    { name: 'TOI Weather & Climate', region: 'India', category: 'imd_bulletin', url: 'https://timesofindia.indiatimes.com/rssfeeds/2647163.cms', strict: true },
+    { name: 'BBC Weather & Climate', region: 'Global', category: 'rain_storm', url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', strict: true },
   ];
 
-  const items: NewsItem[] = [];
+  if (isIndia) {
+    feeds.push({
+      name: 'IMD & Bay of Bengal Watch',
+      region: 'India Met Dept',
+      category: 'imd_bulletin',
+      url: 'https://news.google.com/rss/search?q=IMD+cyclone+OR+%22low+pressure%22+OR+%22Bay+of+Bengal%22+weather&hl=en-IN&gl=IN&ceid=IN:en',
+      strict: true,
+    });
+  }
+
+  if (isBengal || isIndia) {
+    feeds.push(
+      {
+        name: 'আবহাওয়া দপ্তর ও নিম্নচাপ (বাংলা)',
+        region: 'West Bengal',
+        category: 'low_pressure',
+        url: 'https://news.google.com/rss/search?q=(%E0%A6%86%E0%A6%AC%E0%A6%B9%E0%A6%BE%E0%A6%93%E0%A6%AF%E0%A6%BC%E0%A6%BE+%E0%A6%A6%E0%A6%AA%E0%A7%8D%E0%A6%A4%E0%A6%B0+OR+%E0%A6%A8%E0%A6%BF%E0%A6%AE%E0%A7%8D%E0%A6%A8%E0%A6%9A%E0%A6%BE%E0%A6%AA+OR+%E0%A6%98%E0%A7%82%E0%A6%B0%E0%A7%8D%E0%A6%A3%E0%A6%BF%E0%A6%9D%E0%A6%A1%E0%A6%BC+OR+%E0%A6%9D%E0%A6%A1%E0%A6%BC+%E0%A6%AC%E0%A7%83%E0%A6%B7%E0%A7%8D%E0%A6%9F%E0%A6%BF)&hl=bn&gl=IN&ceid=IN:bn',
+        strict: true,
+      },
+      {
+        name: 'Sangbad Pratidin (WB Weather)',
+        region: 'West Bengal',
+        category: 'local_weather',
+        url: 'https://www.sangbadpratidin.in/feed/',
+        strict: true,
+      }
+    );
+  }
+
+  const items: WeatherNewsItem[] = [];
   const sourcesChecked: string[] = [];
 
   await Promise.allSettled(
@@ -108,37 +135,44 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
       };
       if (json.status !== 'ok' || !json.items) return;
       sourcesChecked.push(f.name);
-      for (const raw of json.items.slice(0, 7)) {
+      for (const raw of json.items.slice(0, 12)) {
         const title = (raw.title || '').trim();
         const fullClean = (raw.content || raw.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-        const summary = fullClean.slice(0, 220);
         if (!title || !raw.link) continue;
-        const { marketImpact, importanceScore } = analyzeMarketImpactClient(title, summary, f.category);
+        if (f.strict && !isWeatherRelevantClient(title, fullClean)) continue;
+
+        const summary = fullClean.slice(0, 220) || `Weather bulletin from ${f.name}`;
+        const { category, weatherAnalysis, importanceScore, isUrgent } = analyzeStormClient(title, fullClean || summary, f.category);
         items.push({
-          id: `${f.name}-${title.slice(0, 24)}`,
+          id: `${f.name}-${title.slice(0, 28)}`,
           title,
-          summary: summary || `Coverage from ${f.name}`,
-          fullContent: fullClean.length > 200 ? fullClean : undefined,
+          summary,
+          fullContent: fullClean.length > 180 ? fullClean : undefined,
           url: raw.link,
           source: f.name,
           sourceRegion: f.region,
-          category: f.category,
+          category,
           publishedAt: raw.pubDate ? new Date(raw.pubDate).toISOString() : new Date().toISOString(),
           imageUrl: raw.thumbnail || undefined,
-          isBreaking: f.category === 'breaking' && importanceScore >= 65,
+          isUrgent,
           importanceScore,
-          marketImpact,
-          localRelevance: f.category === 'local' ? `${city}, ${region}` : undefined,
+          weatherAnalysis,
+          localRelevance: f.category === 'local_weather' ? `${city}, ${region}` : undefined,
         });
       }
     })
   );
 
   items.sort((a, b) => b.importanceScore - a.importanceScore);
-  const marketItems = items.filter((i) => i.marketImpact.hasMarketImpact);
-  const upCount = marketItems.filter((i) => i.marketImpact.direction === 'UP').length;
-  const downCount = marketItems.filter((i) => i.marketImpact.direction === 'DOWN').length;
-  const volatileCount = marketItems.filter((i) => i.marketImpact.direction === 'VOLATILE').length;
+  const cycloneCount = items.filter((i) => i.weatherAnalysis.threatLevel === 'CYCLONE').length;
+  const lowPressureCount = items.filter((i) => i.weatherAnalysis.isLowPressure).length;
+  const rainStormCount = items.filter((i) => i.weatherAnalysis.threatLevel === 'SEVERE_STORM').length;
+
+  let overallThreat: StormThreatLevel = 'CALM';
+  if (cycloneCount > 0) overallThreat = 'CYCLONE';
+  else if (items.some((i) => i.weatherAnalysis.threatLevel === 'DEPRESSION')) overallThreat = 'DEPRESSION';
+  else if (lowPressureCount > 0) overallThreat = 'LOW_PRESSURE';
+  else if (rainStormCount > 0) overallThreat = 'SEVERE_STORM';
 
   return {
     items,
@@ -146,13 +180,68 @@ async function fetchStandaloneNewsFallback(location?: Partial<UserLocation>): Pr
     totalSources: feeds.length,
     lastUpdated: new Date().toISOString(),
     locationLabel: [city, region, country].filter(Boolean).join(', '),
-    marketPulseSummary: {
-      overallBias: upCount > downCount ? 'UP' : downCount > upCount ? 'DOWN' : 'VOLATILE',
-      upCount,
-      downCount,
-      volatileCount,
-      topMoverTitle: marketItems[0]?.title,
+    stormPulseSummary: {
+      overallThreat,
+      cycloneCount,
+      lowPressureCount,
+      rainStormCount,
+      topAlertTitle: items.find((i) => i.weatherAnalysis.threatLevel !== 'CALM')?.title ?? items[0]?.title,
     },
+  };
+}
+
+function computeStormMonitorClient(
+  currentPressure: number,
+  hourly: WeatherHourlyPoint[],
+  bobPressure?: number
+): StormMonitorStatus {
+  const pressures = hourly.map((h) => h.pressureHpa).filter((p) => Number.isFinite(p));
+  const minPressure24h = pressures.length > 0 ? Math.min(currentPressure, ...pressures) : currentPressure;
+  const maxGust24h = hourly.length > 0 ? Math.max(...hourly.map((h) => h.windGustsKmh)) : 0;
+  const maxCape24h = hourly.length > 0 ? Math.max(...hourly.map((h) => h.cape)) : 0;
+
+  const firstP = pressures[0] ?? currentPressure;
+  const next12P = pressures[Math.min(12, pressures.length - 1)] ?? currentPressure;
+  const deltaP = next12P - firstP;
+
+  let pressureTrend: StormMonitorStatus['pressureTrend'] = 'STEADY';
+  if (deltaP <= -4) pressureTrend = 'FALLING_FAST';
+  else if (deltaP <= -1.5) pressureTrend = 'FALLING';
+  else if (deltaP >= 2) pressureTrend = 'RISING';
+
+  const effectiveMinP = typeof bobPressure === 'number' ? Math.min(minPressure24h, bobPressure) : minPressure24h;
+
+  let level: StormThreatLevel = 'CALM';
+  let headline = 'No Active Low-Pressure or Cyclone Threat';
+  let detail = `Atmospheric pressure is steady around ${Math.round(currentPressure)} hPa with no deep depression signatures over your area.`;
+
+  if (effectiveMinP <= 994 || maxGust24h >= 75) {
+    level = 'CYCLONE';
+    headline = 'Cyclone / Deep Storm Conditions Detected';
+    detail = `Very low pressure (${Math.round(effectiveMinP)} hPa) or severe wind gusts (${Math.round(maxGust24h)} km/h) detected.`;
+  } else if (effectiveMinP <= 1000 || (pressureTrend === 'FALLING_FAST' && maxGust24h >= 50)) {
+    level = 'DEPRESSION';
+    headline = 'Depression / Intensifying Low-Pressure Watch';
+    detail = `Pressure dropping toward ${Math.round(effectiveMinP)} hPa with gusts up to ${Math.round(maxGust24h)} km/h.`;
+  } else if (effectiveMinP <= 1004 || pressureTrend === 'FALLING_FAST') {
+    level = 'LOW_PRESSURE';
+    headline = 'Low-Pressure System Watch (Nimnochap)';
+    detail = `Barometric pressure at ${Math.round(effectiveMinP)} hPa (${pressureTrend.replace('_', ' ').toLowerCase()}). Watch Met bulletins.`;
+  } else if (maxCape24h >= 1200 || maxGust24h >= 45 || hourly.some((h) => [95, 96, 99, 65, 82].includes(h.weatherCode))) {
+    level = 'SEVERE_STORM';
+    headline = 'Thunderstorm / Heavy Rain Potential';
+    detail = `High convective storm energy (CAPE ${Math.round(maxCape24h)} J/kg) and gusts up to ${Math.round(maxGust24h)} km/h.`;
+  }
+
+  return {
+    level,
+    pressureTrend,
+    minPressure24h: Math.round(minPressure24h),
+    maxGust24h: Math.round(maxGust24h),
+    maxCape24h: Math.round(maxCape24h),
+    headline,
+    detail,
+    bayOfBengalPressureHpa: typeof bobPressure === 'number' ? Math.round(bobPressure) : undefined,
   };
 }
 
@@ -233,14 +322,18 @@ export async function fetchWeatherReport(location?: Partial<UserLocation>): Prom
     }
   }
 
-  const [wRes, aqiRes] = await Promise.all([
+  const [wRes, aqiRes, bobRes] = await Promise.all([
     fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=5`
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=temperature_2m,precipitation_probability,precipitation,pressure_msl,wind_speed_10m,wind_gusts_10m,cape,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,uv_index_max&timezone=auto&forecast_days=7`
     ),
     fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5&timezone=auto`).catch(
       () => null
     ),
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=16.5&longitude=88.5&current=pressure_msl&timezone=UTC`).catch(
+      () => null
+    ),
   ]);
+
   const wData = await wRes.json();
   const cur = wData.current;
   let usAqi: number | null = null;
@@ -251,16 +344,52 @@ export async function fetchWeatherReport(location?: Partial<UserLocation>): Prom
     pm25 = typeof aqiJson.current?.pm2_5 === 'number' ? aqiJson.current.pm2_5 : null;
   }
 
+  let bobPressure: number | undefined;
+  if (bobRes && bobRes.ok && (/india|bangladesh/i.test(country) || /bengal|kolkata|odisha/i.test(region))) {
+    const bobJson = (await bobRes.json()) as { current?: { pressure_msl?: number } };
+    if (typeof bobJson.current?.pressure_msl === 'number') {
+      bobPressure = bobJson.current.pressure_msl;
+    }
+  }
+
+  const nowHourPrefix = String(cur.time).slice(0, 13);
+  let startIdx = (wData.hourly?.time ?? []).findIndex((t: string) => t.startsWith(nowHourPrefix));
+  if (startIdx < 0) startIdx = 0;
+
+  const hourly: WeatherHourlyPoint[] = (wData.hourly?.time ?? [])
+    .slice(startIdx, startIdx + 24)
+    .map((time: string, offset: number) => {
+      const i = startIdx + offset;
+      const code = wData.hourly?.weather_code?.[i] ?? 0;
+      return {
+        time,
+        temperatureC: wData.hourly?.temperature_2m?.[i] ?? cur.temperature_2m,
+        precipitationProb: wData.hourly?.precipitation_probability?.[i] ?? 0,
+        precipitationMm: wData.hourly?.precipitation?.[i] ?? 0,
+        pressureHpa: wData.hourly?.pressure_msl?.[i] ?? cur.pressure_msl,
+        windSpeedKmh: wData.hourly?.wind_speed_10m?.[i] ?? cur.wind_speed_10m,
+        windGustsKmh: wData.hourly?.wind_gusts_10m?.[i] ?? cur.wind_gusts_10m ?? cur.wind_speed_10m,
+        cape: wData.hourly?.cape?.[i] ?? 0,
+        weatherCode: code,
+        condition: WMO_CODES[code] ?? 'Variable',
+      };
+    });
+
+  const daily: WeatherForecastDay[] = (wData.daily?.time ?? []).map((date: string, i: number) => ({
+    date,
+    tempMaxC: wData.daily.temperature_2m_max[i],
+    tempMinC: wData.daily.temperature_2m_min[i],
+    precipitationProb: wData.daily.precipitation_probability_max[i],
+    precipitationSumMm: wData.daily.precipitation_sum?.[i] ?? 0,
+    windMaxKmh: wData.daily.wind_speed_10m_max?.[i] ?? 0,
+    weatherCode: wData.daily.weather_code[i],
+    condition: WMO_CODES[wData.daily.weather_code[i]] ?? 'Variable',
+    uvMax: wData.daily.uv_index_max[i],
+  }));
+
+  const stormMonitor = computeStormMonitorClient(cur.pressure_msl, hourly, bobPressure);
   const aqiCategory =
-    usAqi === null
-      ? 'Unavailable'
-      : usAqi <= 50
-        ? 'Good'
-        : usAqi <= 100
-          ? 'Moderate'
-          : usAqi <= 150
-            ? 'Unhealthy (Sensitive)'
-            : 'Unhealthy';
+    usAqi === null ? 'Unavailable' : usAqi <= 50 ? 'Good' : usAqi <= 100 ? 'Moderate' : usAqi <= 150 ? 'Unhealthy (Sensitive)' : 'Unhealthy';
 
   return {
     location: {
@@ -278,33 +407,29 @@ export async function fetchWeatherReport(location?: Partial<UserLocation>): Prom
       feelsLikeC: cur.apparent_temperature,
       humidity: cur.relative_humidity_2m,
       windSpeedKmh: cur.wind_speed_10m,
+      windGustsKmh: cur.wind_gusts_10m ?? cur.wind_speed_10m,
       windDirection: cur.wind_direction_10m,
       precipitationMm: cur.precipitation,
       cloudCover: cur.cloud_cover,
       pressureHpa: cur.pressure_msl,
-      uvIndex: wData.daily.uv_index_max?.[0] ?? 0,
+      uvIndex: daily[0]?.uvMax ?? 0,
+      cape: hourly[0]?.cape ?? 0,
       weatherCode: cur.weather_code,
       condition: WMO_CODES[cur.weather_code] ?? 'Variable',
       isDay: cur.is_day === 1,
       observedAt: cur.time,
     },
+    hourly,
     airQuality: { usAqi, pm25, category: aqiCategory },
-    daily: (wData.daily.time ?? []).map((date: string, i: number) => ({
-      date,
-      tempMaxC: wData.daily.temperature_2m_max[i],
-      tempMinC: wData.daily.temperature_2m_min[i],
-      precipitationProb: wData.daily.precipitation_probability_max[i],
-      weatherCode: wData.daily.weather_code[i],
-      condition: WMO_CODES[wData.daily.weather_code[i]] ?? 'Variable',
-      uvMax: wData.daily.uv_index_max[i],
-    })),
+    daily,
     advisories: [
       {
-        level: 'NORMAL',
-        title: 'Official Meteorological Feed Active',
-        detail: 'Live local conditions synced from official global weather models.',
+        level: stormMonitor.level === 'CYCLONE' || stormMonitor.level === 'DEPRESSION' ? 'WARNING' : stormMonitor.level === 'LOW_PRESSURE' ? 'WATCH' : 'NORMAL',
+        title: stormMonitor.headline,
+        detail: stormMonitor.detail,
       },
     ],
+    stormMonitor,
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -336,27 +461,26 @@ export async function searchLocationsApi(query: string): Promise<LocationSearchR
   }));
 }
 
-export async function analyzeHeadlineApi(
+export async function analyzeStormHeadlineApi(
   title: string,
   summary: string
-): Promise<{ marketImpact: MarketImpact; importanceScore: number }> {
+): Promise<{ weatherAnalysis: WeatherAlertAnalysis; importanceScore: number }> {
   try {
-    const res = await fetch(`${API_BASE}/api/analyze-impact`, {
+    const res = await fetch(`${API_BASE}/api/analyze-storm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, summary }),
     });
     if (res.ok) {
-      return (await res.json()) as { marketImpact: MarketImpact; importanceScore: number };
+      return (await res.json()) as { weatherAnalysis: WeatherAlertAnalysis; importanceScore: number };
     }
   } catch {
     // Fallback
   }
-  return analyzeMarketImpactClient(title, summary, 'markets');
+  return analyzeStormClient(title, summary, 'imd_bulletin');
 }
 
-export async function fetchArticleContent(item: NewsItem): Promise<ArticleContentResponse> {
-  // 1. Try backend extractor when Node server is running
+export async function fetchArticleContent(item: WeatherNewsItem): Promise<ArticleContentResponse> {
   try {
     const res = await fetch(`${API_BASE}/api/article?url=${encodeURIComponent(item.url)}`, {
       signal: AbortSignal.timeout(10000),
@@ -368,10 +492,9 @@ export async function fetchArticleContent(item: NewsItem): Promise<ArticleConten
       }
     }
   } catch {
-    // Fallback to client-side reader extraction
+    // Fallback
   }
 
-  // 2. Try r.jina.ai clean reader extraction (CORS enabled) for GitHub Pages / Android APK
   try {
     const r = await fetch(`https://r.jina.ai/${item.url}`, { signal: AbortSignal.timeout(10000) });
     if (r.ok) {
@@ -396,7 +519,7 @@ export async function fetchArticleContent(item: NewsItem): Promise<ArticleConten
       }
     }
   } catch {
-    // Fallback to preserved RSS fullContent
+    // Fallback
   }
 
   const baseText = item.fullContent || item.summary;
@@ -404,11 +527,8 @@ export async function fetchArticleContent(item: NewsItem): Promise<ArticleConten
     .split(/(?<=[.।!?])\s+/)
     .reduce<string[]>((acc, sentence) => {
       const last = acc[acc.length - 1];
-      if (!last || last.length > 260) {
-        acc.push(sentence);
-      } else {
-        acc[acc.length - 1] = `${last} ${sentence}`;
-      }
+      if (!last || last.length > 260) acc.push(sentence);
+      else acc[acc.length - 1] = `${last} ${sentence}`;
       return acc;
     }, [])
     .filter(Boolean);

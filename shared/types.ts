@@ -1,27 +1,31 @@
-export type NewsCategory =
+export type WeatherCategory =
   | 'all'
-  | 'breaking'
-  | 'markets'
-  | 'local'
-  | 'sports'
-  | 'movies'
-  | 'tech'
-  | 'world';
+  | 'cyclone'
+  | 'low_pressure'
+  | 'rain_storm'
+  | 'imd_bulletin'
+  | 'local_weather'
+  | 'heat_cold';
 
-export type MarketDirection = 'UP' | 'DOWN' | 'VOLATILE' | 'NEUTRAL';
+export type StormThreatLevel =
+  | 'CALM'
+  | 'LOW_PRESSURE'
+  | 'DEPRESSION'
+  | 'CYCLONE'
+  | 'SEVERE_STORM';
 
-export interface MarketImpact {
-  hasMarketImpact: boolean;
-  direction: MarketDirection;
-  confidence: number; // 0 to 100
-  magnitude: 'HIGH' | 'MEDIUM' | 'LOW';
+export interface WeatherAlertAnalysis {
+  threatLevel: StormThreatLevel;
+  isLowPressure: boolean;
+  isCycloneOrStorm: boolean;
+  severity: 'EXTREME' | 'HIGH' | 'MODERATE' | 'LOW';
+  confidence: number;
   summary: string;
-  affectedAssets: string[]; // e.g. ['NIFTY 50', 'S&P 500', 'Crude Oil', 'IT Sector']
-  bullishSignals: string[];
-  bearishSignals: string[];
+  affectedRegions: string[];
+  signals: string[];
 }
 
-export interface NewsItem {
+export interface WeatherNewsItem {
   id: string;
   title: string;
   summary: string;
@@ -29,12 +33,12 @@ export interface NewsItem {
   url: string;
   source: string;
   sourceRegion: string;
-  category: Exclude<NewsCategory, 'all'>;
+  category: Exclude<WeatherCategory, 'all'>;
   publishedAt: string;
   imageUrl?: string;
-  isBreaking: boolean;
-  importanceScore: number; // 0 to 100
-  marketImpact: MarketImpact;
+  isUrgent: boolean;
+  importanceScore: number;
+  weatherAnalysis: WeatherAlertAnalysis;
   localRelevance?: string;
 }
 
@@ -51,15 +55,30 @@ export interface WeatherCurrent {
   feelsLikeC: number;
   humidity: number;
   windSpeedKmh: number;
+  windGustsKmh: number;
   windDirection: number;
   precipitationMm: number;
   cloudCover: number;
   pressureHpa: number;
   uvIndex: number;
+  cape: number;
   weatherCode: number;
   condition: string;
   isDay: boolean;
   observedAt: string;
+}
+
+export interface WeatherHourlyPoint {
+  time: string;
+  temperatureC: number;
+  precipitationProb: number;
+  precipitationMm: number;
+  pressureHpa: number;
+  windSpeedKmh: number;
+  windGustsKmh: number;
+  cape: number;
+  weatherCode: number;
+  condition: string;
 }
 
 export interface WeatherForecastDay {
@@ -67,6 +86,8 @@ export interface WeatherForecastDay {
   tempMaxC: number;
   tempMinC: number;
   precipitationProb: number;
+  precipitationSumMm: number;
+  windMaxKmh: number;
   weatherCode: number;
   condition: string;
   uvMax: number;
@@ -76,6 +97,17 @@ export interface WeatherAdvisory {
   level: 'NORMAL' | 'ADVISORY' | 'WATCH' | 'WARNING';
   title: string;
   detail: string;
+}
+
+export interface StormMonitorStatus {
+  level: StormThreatLevel;
+  pressureTrend: 'FALLING_FAST' | 'FALLING' | 'STEADY' | 'RISING';
+  minPressure24h: number;
+  maxGust24h: number;
+  maxCape24h: number;
+  headline: string;
+  detail: string;
+  bayOfBengalPressureHpa?: number;
 }
 
 export interface WeatherReport {
@@ -90,6 +122,7 @@ export interface WeatherReport {
   };
   officialSources: string[];
   current: WeatherCurrent;
+  hourly: WeatherHourlyPoint[];
   airQuality: {
     usAqi: number | null;
     pm25: number | null;
@@ -97,6 +130,7 @@ export interface WeatherReport {
   };
   daily: WeatherForecastDay[];
   advisories: WeatherAdvisory[];
+  stormMonitor: StormMonitorStatus;
   fetchedAt: string;
 }
 
@@ -109,17 +143,17 @@ export interface LocationSearchResult {
   displayLabel: string;
 }
 
-export interface NewsFeedResponse {
-  items: NewsItem[];
+export interface WeatherNewsFeedResponse {
+  items: WeatherNewsItem[];
   sourcesChecked: string[];
   totalSources: number;
   lastUpdated: string;
   locationLabel: string;
-  marketPulseSummary: {
-    overallBias: MarketDirection;
-    upCount: number;
-    downCount: number;
-    volatileCount: number;
-    topMoverTitle?: string;
+  stormPulseSummary: {
+    overallThreat: StormThreatLevel;
+    cycloneCount: number;
+    lowPressureCount: number;
+    rainStormCount: number;
+    topAlertTitle?: string;
   };
 }

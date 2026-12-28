@@ -1,6 +1,6 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import type { NewsItem } from '../../shared/types';
+import type { WeatherNewsItem } from '../../shared/types';
 
 export function isCapacitorNative(): boolean {
   if (typeof window === 'undefined') return false;
@@ -75,10 +75,13 @@ export async function requestAppNotificationPermission(): Promise<NotificationPe
 }
 
 export async function sendNativeOrWebNotification(
-  item: Pick<NewsItem, 'title' | 'source' | 'url' | 'marketImpact'>
+  item: Pick<WeatherNewsItem, 'title' | 'source' | 'url' | 'weatherAnalysis'>
 ) {
-  const impactTag = item.marketImpact.hasMarketImpact ? ` [${item.marketImpact.direction}]` : '';
-  const title = `PulseWire • ${item.source}${impactTag}`;
+  const threatTag =
+    item.weatherAnalysis.threatLevel !== 'CALM'
+      ? ` [${item.weatherAnalysis.threatLevel.replace('_', ' ')}]`
+      : '';
+  const title = `PulseWire Weather • ${item.source}${threatTag}`;
   const body = item.title;
 
   if (isCapacitorNative()) {
@@ -100,7 +103,7 @@ export async function sendNativeOrWebNotification(
         ],
       });
     } catch {
-      // ignore notification error on native
+      // ignore
     }
     return;
   }

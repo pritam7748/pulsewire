@@ -1,11 +1,11 @@
 {
-  "name": "PulseWire — Global News, Market Pulse & Weather",
-  "short_name": "PulseWire",
-  "description": "World-famous news aggregator with real-time Stock Market UP/DOWN impact signals, official local weather, sports, cinema, and breaking alerts.",
+  "name": "PulseWire Weather — Storm, Cyclone & Met Dept Alerts",
+  "short_name": "PulseWire Weather",
+  "description": "Official local weather updates, cyclone & storm radar, low-pressure (depression) tracking, and meteorological department news alerts.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#090D16",
-  "theme_color": "#0B1221",
+  "background_color": "#071324",
+  "theme_color": "#0B2239",
   "orientation": "portrait-primary",
   "icons": [
     {
