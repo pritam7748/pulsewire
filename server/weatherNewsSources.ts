@@ -76,7 +76,7 @@ function buildSources(city: string, region: string, country: string): WeatherFee
       name: `Local Weather (${region || city})`,
       region: [city, region, country].filter(Boolean).join(', ') || 'Local',
       category: 'local_weather',
-      url: `https://news.google.com/rss/search?q=(${encodeURIComponent(locPart)})+weather+OR+rain+OR+storm+OR+cyclone+when:7d&hl=en-${gl}&gl=${gl}&ceid=${ceid}`,
+      url: `https://news.google.com/rss/search?q=(${encodeURIComponent(locPart)})+weather+OR+rain+OR+storm+OR+cyclone+when:2d&hl=en-${gl}&gl=${gl}&ceid=${ceid}`,
       strictWeatherFilter: true,
     },
     {
@@ -114,7 +114,7 @@ function buildSources(city: string, region: string, country: string): WeatherFee
       name: 'IMD & Bay of Bengal Watch',
       region: 'India Meteorological Dept',
       category: 'imd_bulletin',
-      url: 'https://news.google.com/rss/search?q=IMD+cyclone+OR+%22low+pressure%22+OR+%22Bay+of+Bengal%22+weather+when:7d&hl=en-IN&gl=IN&ceid=IN:en',
+      url: 'https://news.google.com/rss/search?q=IMD+cyclone+OR+%22low+pressure%22+OR+%22Bay+of+Bengal%22+weather+when:2d&hl=en-IN&gl=IN&ceid=IN:en',
       strictWeatherFilter: true,
     });
   }
@@ -125,7 +125,7 @@ function buildSources(city: string, region: string, country: string): WeatherFee
         name: 'আবহাওয়া দপ্তর ও নিম্নচাপ (বাংলা)',
         region: 'West Bengal / Bay of Bengal',
         category: 'low_pressure',
-        url: 'https://news.google.com/rss/search?q=(%E0%A6%86%E0%A6%AC%E0%A6%B9%E0%A6%BE%E0%A6%93%E0%A6%AF%E0%A6%BC%E0%A6%BE+%E0%A6%A6%E0%A6%AA%E0%A7%8D%E0%A6%A4%E0%A6%B0+OR+%E0%A6%A8%E0%A6%BF%E0%A6%AE%E0%A7%8D%E0%A6%A8%E0%A6%9A%E0%A6%BE%E0%A6%AA+OR+%E0%A6%98%E0%A7%82%E0%A6%B0%E0%A7%8D%E0%A6%A3%E0%A6%BF%E0%A6%9D%E0%A6%A1%E0%A6%BC+OR+%E0%A6%9D%E0%A6%A1%E0%A6%BC+%E0%A6%AC%E0%A7%83%E0%A6%B7%E0%A7%8D%E0%A6%9F%E0%A6%BF)+when:7d&hl=bn&gl=IN&ceid=IN:bn',
+        url: 'https://news.google.com/rss/search?q=(%E0%A6%86%E0%A6%AC%E0%A6%B9%E0%A6%BE%E0%A6%93%E0%A6%AF%E0%A6%BC%E0%A6%BE+%E0%A6%A6%E0%A6%AA%E0%A7%8D%E0%A6%A4%E0%A6%B0+OR+%E0%A6%A8%E0%A6%BF%E0%A6%AE%E0%A7%8D%E0%A6%A8%E0%A6%9A%E0%A6%BE%E0%A6%AA+OR+%E0%A6%98%E0%A7%82%E0%A6%B0%E0%A7%8D%E0%A6%A3%E0%A6%BF%E0%A6%9D%E0%A6%A1%E0%A6%BC+OR+%E0%A6%9D%E0%A6%A1%E0%A6%BC+%E0%A6%AC%E0%A7%83%E0%A6%B7%E0%A7%8D%E0%A6%9F%E0%A6%BF)+when:2d&hl=bn&gl=IN&ceid=IN:bn',
         strictWeatherFilter: true,
       },
       {
@@ -212,8 +212,8 @@ export async function fetchWeatherNewsFeed(options: {
           category,
           publishedAt: safeIso,
           imageUrl: extractImageUrl(raw),
-          isUrgent: isUrgent && ageHours <= 48,
-          importanceScore: ageHours <= 12 ? Math.min(100, importanceScore + 6) : importanceScore,
+          isUrgent: isUrgent && ageHours <= 12,
+          importanceScore: ageHours <= 6 ? Math.min(100, importanceScore + 10) : importanceScore,
           weatherAnalysis,
           localRelevance: source.category === 'local_weather' ? `${city}${region ? `, ${region}` : ''}` : undefined,
         });
@@ -245,22 +245,30 @@ export async function fetchWeatherNewsFeed(options: {
     }
   }
 
+  // Sort strictly newest-first (same 2h window breaks ties by importance)
   merged.sort((a, b) => {
+    const tA = new Date(a.publishedAt).getTime();
+    const tB = new Date(b.publishedAt).getTime();
+    if (Math.abs(tB - tA) > 2 * 60 * 60 * 1000) {
+      return tB - tA;
+    }
     const scoreA = a.importanceScore + (a.isUrgent ? 10 : 0);
     const scoreB = b.importanceScore + (b.isUrgent ? 10 : 0);
-    if (Math.abs(scoreB - scoreA) >= 6) return scoreB - scoreA;
-    return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return tB - tA;
   });
 
-  const cycloneCount = merged.filter((i) => i.weatherAnalysis.threatLevel === 'CYCLONE').length;
-  const lowPressureCount = merged.filter(
+  const todayItems = merged.filter((i) => Date.now() - new Date(i.publishedAt).getTime() <= 24 * 60 * 60 * 1000);
+  const pulseBase = todayItems.length > 0 ? todayItems : merged;
+  const cycloneCount = pulseBase.filter((i) => i.weatherAnalysis.threatLevel === 'CYCLONE').length;
+  const lowPressureCount = pulseBase.filter(
     (i) => i.weatherAnalysis.isLowPressure || i.weatherAnalysis.threatLevel === 'LOW_PRESSURE' || i.weatherAnalysis.threatLevel === 'DEPRESSION'
   ).length;
-  const rainStormCount = merged.filter((i) => i.weatherAnalysis.threatLevel === 'SEVERE_STORM').length;
+  const rainStormCount = pulseBase.filter((i) => i.weatherAnalysis.threatLevel === 'SEVERE_STORM').length;
 
   let overallThreat: StormThreatLevel = 'CALM';
   if (cycloneCount > 0) overallThreat = 'CYCLONE';
-  else if (merged.some((i) => i.weatherAnalysis.threatLevel === 'DEPRESSION')) overallThreat = 'DEPRESSION';
+  else if (pulseBase.some((i) => i.weatherAnalysis.threatLevel === 'DEPRESSION')) overallThreat = 'DEPRESSION';
   else if (lowPressureCount > 0) overallThreat = 'LOW_PRESSURE';
   else if (rainStormCount > 0) overallThreat = 'SEVERE_STORM';
 
@@ -275,7 +283,7 @@ export async function fetchWeatherNewsFeed(options: {
       cycloneCount,
       lowPressureCount,
       rainStormCount,
-      topAlertTitle: merged.find((i) => i.weatherAnalysis.threatLevel !== 'CALM')?.title ?? merged[0]?.title,
+      topAlertTitle: pulseBase.find((i) => i.weatherAnalysis.threatLevel !== 'CALM')?.title ?? pulseBase[0]?.title,
     },
   };
 

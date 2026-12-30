@@ -143,21 +143,13 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
           {isNative && (
             <div className="rounded-xl border border-sky-500/25 bg-sky-950/25 p-3.5 space-y-2.5">
-              <label className="flex items-start justify-between gap-2 cursor-pointer">
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <ShieldCheck size={14} className="text-sky-400" />
-                    <span>{t.bgGuardTitle}</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{t.bgGuardDesc}</p>
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <ShieldCheck size={14} className="text-sky-400" />
+                  <span>{t.bgGuardTitle}</span>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.guardService}
-                  onChange={() => onTogglePref('guardService')}
-                  className="h-4 w-4 mt-0.5 accent-sky-400 rounded cursor-pointer shrink-0"
-                />
-              </label>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{t.bgGuardDesc}</p>
+              </div>
 
               {!batteryOk ? (
                 <button

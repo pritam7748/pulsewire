@@ -253,7 +253,12 @@ setInterval(async () => {
   try {
     const feed = await fetchWeatherNewsFeed({ forceRefresh: true });
     for (const item of feed.items) {
-      if (!seenBreakingIds.has(item.id) && (item.isUrgent || item.weatherAnalysis.threatLevel !== 'CALM')) {
+      const ageMs = Date.now() - new Date(item.publishedAt).getTime();
+      if (
+        !seenBreakingIds.has(item.id) &&
+        ageMs <= 6 * 60 * 60 * 1000 &&
+        (item.isUrgent || item.weatherAnalysis.threatLevel !== 'CALM')
+      ) {
         seenBreakingIds.add(item.id);
         broadcastNewsAlert(item);
         break;

@@ -83,6 +83,7 @@ export function App() {
     }
   });
   const [activeCategory, setActiveCategory] = useState<WeatherCategory>('all');
+  const [showOlder, setShowOlder] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileView, setMobileView] = useState<'weather' | 'radar' | 'storms' | 'news'>('weather');
 
@@ -116,7 +117,7 @@ export function App() {
     cycloneAndLowPressure: true,
     stormsAndRain: true,
     localPressureAlerts: true,
-    guardService: true,
+    guardService: false,
   });
 
   const knownIds = useRef<Set<string>>(new Set());
@@ -258,9 +259,14 @@ export function App() {
         if (knownIds.current.size === 0) {
           data.items.forEach((i) => knownIds.current.add(i.id));
         } else {
-          const freshAlert = data.items.find(
-            (i) => !knownIds.current.has(i.id) && (i.isUrgent || i.weatherAnalysis.threatLevel !== 'CALM')
-          );
+          const freshAlert = data.items.find((i) => {
+            const ageMs = Date.now() - new Date(i.publishedAt).getTime();
+            return (
+              !knownIds.current.has(i.id) &&
+              ageMs <= 6 * 60 * 60 * 1000 &&
+              (i.isUrgent || i.weatherAnalysis.threatLevel !== 'CALM')
+            );
+          });
           data.items.forEach((i) => knownIds.current.add(i.id));
           if (freshAlert) {
             pushIncomingAlert(freshAlert);
@@ -369,7 +375,13 @@ export function App() {
 
   const filteredItems = useMemo(() => {
     const items = newsFeed?.items ?? [];
+    const now = Date.now();
     return items.filter((item) => {
+      if (!showOlder) {
+        const ageMs = now - new Date(item.publishedAt).getTime();
+        if (ageMs > 24 * 60 * 60 * 1000) return false;
+      }
+
       if (activeCategory === 'cyclone') {
         if (item.category !== 'cyclone' && item.weatherAnalysis.threatLevel !== 'CYCLONE' && item.weatherAnalysis.threatLevel !== 'DEPRESSION') {
           return false;
@@ -397,7 +409,7 @@ export function App() {
       }
       return true;
     });
-  }, [newsFeed, activeCategory, searchQuery, translations]);
+  }, [newsFeed, activeCategory, showOlder, searchQuery, translations]);
 
   useEffect(() => {
     if (lang !== 'bn' || filteredItems.length === 0) {
@@ -528,7 +540,10 @@ export function App() {
   };
 
   const tickerItems = useMemo(() => {
-    return (newsFeed?.items ?? []).filter((i) => i.isUrgent || i.weatherAnalysis.threatLevel !== 'CALM').slice(0, 10);
+    const now = Date.now();
+    return (newsFeed?.items ?? [])
+      .filter((i) => now - new Date(i.publishedAt).getTime() <= 24 * 60 * 60 * 1000 && (i.isUrgent || i.weatherAnalysis.threatLevel !== 'CALM'))
+      .slice(0, 10);
   }, [newsFeed]);
 
   const defaultStormSummary = newsFeed?.stormPulseSummary ?? {
@@ -719,16 +734,39 @@ export function App() {
                   </span>
                 </h1>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  {t.scanningPrefix} {newsFeed?.sourcesChecked.length ?? 0} {t.outletsSuffix}{' '}
+                  {showOlder ? t.showingOlderHint : t.showingTodayHint} • {newsFeed?.sourcesChecked.length ?? 0} {t.outletsSuffix}{' '}
                   {newsFeed ? new Date(newsFeed.lastUpdated).toLocaleTimeString() : '...'}
                 </p>
               </div>
 
-              {translating && lang === 'bn' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 animate-pulse">
-                  <Languages size={12} /> {t.translatingNotice}
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900/80 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setShowOlder(false)}
+                    className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                      !showOlder ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {t.todayLatestOnly}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowOlder(true)}
+                    className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                      showOlder ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {t.includeOlder}
+                  </button>
+                </div>
+
+                {translating && lang === 'bn' && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 animate-pulse">
+                    <Languages size={12} /> {t.translatingNotice}
+                  </span>
+                )}
+              </div>
             </div>
 
             {loadingNews && !newsFeed ? (
@@ -738,17 +776,29 @@ export function App() {
                 ))}
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center space-y-2">
-                <p className="text-sm font-semibold text-slate-300">{t.noStories}</p>
-                <button
-                  onClick={() => {
-                    setActiveCategory('all');
-                    setSearchQuery('');
-                  }}
-                  className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 cursor-pointer"
-                >
-                  {t.showAllNews}
-                </button>
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center space-y-3">
+                <p className="text-sm font-semibold text-slate-300">
+                  {!showOlder ? t.noTodayStories : t.noStories}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {!showOlder && (
+                    <button
+                      onClick={() => setShowOlder(true)}
+                      className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer"
+                    >
+                      {t.loadOlderBtn}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setActiveCategory('all');
+                      setSearchQuery('');
+                    }}
+                    className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 cursor-pointer"
+                  >
+                    {t.showAllNews}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">
